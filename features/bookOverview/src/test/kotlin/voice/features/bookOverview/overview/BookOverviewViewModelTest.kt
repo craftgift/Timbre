@@ -759,7 +759,9 @@ class BookOverviewViewModelTest {
     model.onSearchQueryChange("Local story")
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.state() }.test {
       var state = awaitItem()
-      while (!state.booksLoaded || (state.searchViewState as? BookSearchViewState.SearchResults)?.books?.any { it.id == local.id } != true) {
+      while (!state.booksLoaded ||
+        (state.searchViewState as? BookSearchViewState.SearchResults)?.books?.any { it.id == local.id } != true
+      ) {
         state = awaitItem()
       }
       assertTrue(state.cloudMappings.isEmpty())

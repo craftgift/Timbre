@@ -77,6 +77,7 @@ public class WebDavClient {
 
   /** Short-lived browse listings, bounded by both directory and resource counts. */
   private val listingCache = mutableMapOf<String, Pair<Long, List<WebDavResource>>>()
+
   // Guarded by listingCache. Only the latest in-flight request may cache its result.
   private val listingRequests = mutableMapOf<String, Any>()
 
@@ -204,7 +205,10 @@ public class WebDavClient {
     }
   }
 
-  private fun cacheListing(key: String, resources: List<WebDavResource>) {
+  private fun cacheListing(
+    key: String,
+    resources: List<WebDavResource>,
+  ) {
     val now = System.currentTimeMillis()
     listingCache.entries.removeAll { it.key == key || now - it.value.first >= LISTING_TTL_MS }
     if (resources.size > LISTING_CACHE_MAX_RESOURCES) return
@@ -227,8 +231,11 @@ public class WebDavClient {
     return propfindRequest(server, password, url.trimEnd('/') + "/", depth = 1, backup = true)
   }
 
-  internal suspend fun saveFolderResource(server: WebDavServer, password: String, url: String): WebDavResource? =
-    propfindRequest(server, password, url, depth = 0, backup = true).singleOrNull()
+  internal suspend fun saveFolderResource(
+    server: WebDavServer,
+    password: String,
+    url: String,
+  ): WebDavResource? = propfindRequest(server, password, url, depth = 0, backup = true).singleOrNull()
 
   /** Deletes the listed version of one backup URL. A missing file is already deleted. */
   public suspend fun delete(
@@ -438,7 +445,9 @@ public class WebDavClient {
       val length = response.body.contentLength()
       if (response.header("Content-Range") != null || !(response.header("Content-Encoding") ?: "identity").equals("identity", true) ||
         length == 0L || length > limit || (expected > 0 && length >= 0 && length != expected)
-      ) throw DavSaveException(DavSaveException.Reason.UNSUPPORTED)
+      ) {
+        throw DavSaveException(DavSaveException.Reason.UNSUPPORTED)
+      }
       kotlinx.coroutines.coroutineScope {
         val download = async(Dispatchers.IO) {
           val input = response.body.byteStream()
@@ -466,7 +475,11 @@ public class WebDavClient {
     }
   }
 
-  internal suspend fun readTrackHeader(server: WebDavServer, password: String, url: String): ByteArray? {
+  internal suspend fun readTrackHeader(
+    server: WebDavServer,
+    password: String,
+    url: String,
+  ): ByteArray? {
     val request = Request.Builder().url(url)
       .header("Range", "bytes=0-${MAX_ID3_BYTES - 1}")
       .header("Accept-Encoding", "identity")

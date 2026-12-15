@@ -38,7 +38,10 @@ internal fun Uri.registrationGrant(): Uri = if (DocumentsContract.isTreeUri(this
 internal fun ContentResolver.readableFolderGrants(): Set<Uri> = persistedUriPermissions
   .filter { it.isReadPermission }.mapTo(mutableSetOf()) { it.uri }
 
-internal fun Uri.neededBy(entry: Uri, readableGrants: Set<Uri>): Boolean {
+internal fun Uri.neededBy(
+  entry: Uri,
+  readableGrants: Set<Uri>,
+): Boolean {
   if (this == entry) return true
   if (!coversRegistration(entry)) return false
   // A migrated document uses its encoded tree, even when its document ID is opaque.
@@ -129,7 +132,11 @@ public class LocalSaveServiceImpl internal constructor(
     }
   }
 
-  override suspend fun write(uri: Uri, file: File, mime: String): Unit = io {
+  override suspend fun write(
+    uri: Uri,
+    file: File,
+    mime: String,
+  ): Unit = io {
     writes.withLock {
       requireGrant(uri)
       val _ = directoryName(uri)
@@ -168,7 +175,10 @@ public class LocalSaveServiceImpl internal constructor(
     }
   }
 
-  private fun query(uri: Uri, vararg columns: String): Cursor {
+  private fun query(
+    uri: Uri,
+    vararg columns: String,
+  ): Cursor {
     val cursor = resolver.query(uri, columns, null, null, null) ?: throw IOException("Folder provider unavailable")
     if (cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || cursor.extras.containsKey(DocumentsContract.EXTRA_ERROR)) {
       cursor.close()

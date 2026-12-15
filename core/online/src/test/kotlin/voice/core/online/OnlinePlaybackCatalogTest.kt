@@ -124,8 +124,10 @@ class OnlinePlaybackCatalogTest {
 
     assertEquals(expanded, chapterStore.chapters(initial.key))
     assertEquals(1, catalog.chapterWindowsVersion.value)
-    assertEquals(listOf("c1", "c2", "c3", "c4"),
-      assertNotNull(catalog.book(bookId())).chapters.map { OnlineUri.parse(it.id.value)?.chapterId })
+    assertEquals(
+      listOf("c1", "c2", "c3", "c4"),
+      assertNotNull(catalog.book(bookId())).chapters.map { OnlineUri.parse(it.id.value)?.chapterId },
+    )
   }
 
   @Test
@@ -149,7 +151,11 @@ class OnlinePlaybackCatalogTest {
     try {
       withContext(Dispatchers.Default) {
         kotlinx.coroutines.withTimeout(5_000) {
-          catalog.ensureChapterWindow(BookId(OnlineUri.buildBookUri(SOURCE, "other")), ChapterId(OnlineUri.build(SOURCE, "other", "c3")), true)
+          catalog.ensureChapterWindow(
+            BookId(OnlineUri.buildBookUri(SOURCE, "other")),
+            ChapterId(OnlineUri.build(SOURCE, "other", "c3")),
+            true,
+          )
         }
       }
       coVerify(exactly = 1) { val _ = service.extendChapterWindow(SOURCE, "other", "c3", other.chapters, true) }
@@ -685,9 +691,15 @@ class OnlinePlaybackCatalogTest {
   fun `refreshing a paged source keeps the current window and playback position`() = runTest {
     val window = (31..150).map { OnlineChapter(id = "c$it", title = "Chapter $it", order = it) }
     chapterStore.put("A::$BOOK_ID", window)
-    val store = FakeBooksStore(listOf(shelfBook().copy(
-      chapters = emptyList(), currentChapterId = "c140", positionMs = 42_000L,
-    )))
+    val store = FakeBooksStore(
+      listOf(
+        shelfBook().copy(
+          chapters = emptyList(),
+          currentChapterId = "c140",
+          positionMs = 42_000L,
+        ),
+      ),
+    )
     val catalog = OnlinePlaybackCatalog(service, store, chapterStore)
     coEvery { service.shelfBook("A::$BOOK_ID") } returns store.data.first().single()
     coEvery { service.supportsChapterPaging(SOURCE) } returns true

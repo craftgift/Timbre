@@ -110,85 +110,85 @@ fun ExtensionLoginScreen(
       // WebView: reusing it would keep the previous page's session, scroll
       // position and the UA it was created with.
       key(loginUrl) {
-      AndroidView(
-        modifier = Modifier.fillMaxWidth().weight(1f),
-        factory = { context ->
-          WebView(context).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            // Match Chrome: honour the page's own `viewport` meta and do not
-            // rescale the layout afterwards. Verified against the system browser
-            // on the same device: with both flags false the mobile site lays out
-            // for a tablet-ish width and its fixed "open in app" banner lands on
-            // the phone-number field; with overview mode on the page is shrunk
-            // like a desktop. This combination renders identically to Chrome.
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = false
-            settings.setSupportZoom(true)
-            settings.builtInZoomControls = true
-            settings.displayZoomControls = false
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            settings.userAgentString =
-              if (state.desktopUserAgent) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
-            CookieManager.getInstance().setAcceptCookie(true)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            webViewClient = object : WebViewClient() {
-              override fun shouldOverrideUrlLoading(
-                view: WebView,
-                request: WebResourceRequest,
-              ): Boolean {
-                // Only plain https page loads; anything else is blocked rather
-                // than silently navigating into an app scheme.
-                if (!request.isForMainFrame) return false
-                val scheme = request.url.scheme.orEmpty().lowercase()
-                return scheme != "https" && scheme != "about"
-              }
+        AndroidView(
+          modifier = Modifier.fillMaxWidth().weight(1f),
+          factory = { context ->
+            WebView(context).apply {
+              settings.javaScriptEnabled = true
+              settings.domStorageEnabled = true
+              // Match Chrome: honour the page's own `viewport` meta and do not
+              // rescale the layout afterwards. Verified against the system browser
+              // on the same device: with both flags false the mobile site lays out
+              // for a tablet-ish width and its fixed "open in app" banner lands on
+              // the phone-number field; with overview mode on the page is shrunk
+              // like a desktop. This combination renders identically to Chrome.
+              settings.useWideViewPort = true
+              settings.loadWithOverviewMode = false
+              settings.setSupportZoom(true)
+              settings.builtInZoomControls = true
+              settings.displayZoomControls = false
+              settings.allowFileAccess = false
+              settings.allowContentAccess = false
+              settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+              settings.userAgentString =
+                if (state.desktopUserAgent) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
+              CookieManager.getInstance().setAcceptCookie(true)
+              CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+              webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                  view: WebView,
+                  request: WebResourceRequest,
+                ): Boolean {
+                  // Only plain https page loads; anything else is blocked rather
+                  // than silently navigating into an app scheme.
+                  if (!request.isForMainFrame) return false
+                  val scheme = request.url.scheme.orEmpty().lowercase()
+                  return scheme != "https" && scheme != "about"
+                }
 
-              override fun onPageStarted(
-                view: WebView,
-                url: String?,
-                favicon: Bitmap?,
-              ) {
-                loading = true
-                pageFailed = false
-              }
+                override fun onPageStarted(
+                  view: WebView,
+                  url: String?,
+                  favicon: Bitmap?,
+                ) {
+                  loading = true
+                  pageFailed = false
+                }
 
-              override fun onPageFinished(
-                view: WebView,
-                url: String?,
-              ) {
-                loading = false
-                // The mobile site floats an "open in the app" banner over the
-                // real submit button, so a tap meant for "log in" lands on the
-                // banner and only shows "loading…". The banner is an app-install
-                // ad that has no meaning inside our own app; hide it. Matching is
-                // by its own label, so nothing else on the page is touched.
-                view.evaluateJavascript(HIDE_IN_APP_BANNER_JS, null)
-                // Session cookies live in the WebView until flushed; the login
-                // button reads them right after the page settles.
-                CookieManager.getInstance().flush()
-              }
-
-              override fun onReceivedError(
-                view: WebView,
-                request: WebResourceRequest,
-                error: android.webkit.WebResourceError,
-              ) {
-                if (request.isForMainFrame) {
+                override fun onPageFinished(
+                  view: WebView,
+                  url: String?,
+                ) {
                   loading = false
-                  pageFailed = true
+                  // The mobile site floats an "open in the app" banner over the
+                  // real submit button, so a tap meant for "log in" lands on the
+                  // banner and only shows "loading…". The banner is an app-install
+                  // ad that has no meaning inside our own app; hide it. Matching is
+                  // by its own label, so nothing else on the page is touched.
+                  view.evaluateJavascript(HIDE_IN_APP_BANNER_JS, null)
+                  // Session cookies live in the WebView until flushed; the login
+                  // button reads them right after the page settles.
+                  CookieManager.getInstance().flush()
+                }
+
+                override fun onReceivedError(
+                  view: WebView,
+                  request: WebResourceRequest,
+                  error: android.webkit.WebResourceError,
+                ) {
+                  if (request.isForMainFrame) {
+                    loading = false
+                    pageFailed = true
+                  }
                 }
               }
+              loadUrl(loginUrl)
             }
-            loadUrl(loginUrl)
-          }
-        },
-        onRelease = { view ->
-          view.stopLoading()
-          view.destroy()
-        },
+          },
+          onRelease = { view ->
+            view.stopLoading()
+            view.destroy()
+          },
         )
       }
     }

@@ -19,9 +19,9 @@ import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
 import voice.core.common.comparator.NaturalOrderComparator
 import voice.core.data.ChapterId
+import voice.core.data.TrackSidecarIndex
 import voice.core.data.isAudioFileName
 import voice.core.data.normalizeRemoteUrl
-import voice.core.data.TrackSidecarIndex
 import voice.core.playback.PlayerController
 import voice.core.webdav.WebDavBookSource
 import voice.core.webdav.WebDavException
@@ -161,7 +161,14 @@ class WebDavBrowseViewModel(
     loadJob?.cancel()
     resources = emptyList()
     state.update {
-      it.copy(path = url.trimEnd('/'), isRoot = url.trimEnd('/') == rootUrl, entries = emptyList(), loading = true, error = null, alreadyMapped = false)
+      it.copy(
+        path = url.trimEnd('/'),
+        isRoot = url.trimEnd('/') == rootUrl,
+        entries = emptyList(),
+        loading = true,
+        error = null,
+        alreadyMapped = false,
+      )
     }
     loadJob = scope.launch {
       try {

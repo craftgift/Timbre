@@ -126,7 +126,11 @@ class ShelfCoverWarmUpInitializer(
     }
   }
 
-  private suspend fun decode(application: Application, uri: String, sizePx: Int): android.graphics.Bitmap? {
+  private suspend fun decode(
+    application: Application,
+    uri: String,
+    sizePx: Int,
+  ): android.graphics.Bitmap? {
     if (uri.startsWith("file:", ignoreCase = true) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       val file = runCatching { File(URI(uri)) }.getOrNull() ?: return null
       return decodeLocal(file, sizePx)
@@ -137,7 +141,10 @@ class ShelfCoverWarmUpInitializer(
     return (result.drawable as? BitmapDrawable)?.bitmap
   }
 
-  private fun decodeLocal(file: File, sizePx: Int): android.graphics.Bitmap? = runCatching {
+  private fun decodeLocal(
+    file: File,
+    sizePx: Int,
+  ): android.graphics.Bitmap? = runCatching {
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
       decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
       val size = info.size

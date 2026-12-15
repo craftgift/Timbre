@@ -373,7 +373,10 @@ public class ExtensionSourceBackend(
     bookId: String,
     chapterId: String,
   ): List<OnlineSubtitleCue> = resolveSubtitles(
-    source, bookId, chapterId, chapterExtras.get("${sourceId(source)}/$bookId/$chapterId"),
+    source,
+    bookId,
+    chapterId,
+    chapterExtras.get("${sourceId(source)}/$bookId/$chapterId"),
   )
 
   private suspend fun resolveSubtitles(

@@ -1,8 +1,8 @@
 package voice.core.online
 
 import androidx.datastore.core.DataStore
-import io.mockk.mockk
 import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -439,10 +439,14 @@ class OnlineSourceServiceTest {
     coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
       val page = thirdArg<Int>()
       pages += page
-      OnlineChapterPage((1..30).map {
-        val order = (page - 1) * 30 + it
-        OnlineChapter("c$order", "Track", order = order)
-      }, "$page", isStream = stream)
+      OnlineChapterPage(
+        (1..30).map {
+          val order = (page - 1) * 30 + it
+          OnlineChapter("c$order", "Track", order = order)
+        },
+        "$page",
+        isStream = stream,
+      )
     }
     val paged = OnlineSourceService(
       FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
@@ -499,8 +503,11 @@ class OnlineSourceServiceTest {
     var attempts = 0
     coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
       attempts++
-      if (attempts == 1) OnlineChapterPage(emptyList(), "more")
-      else OnlineChapterPage(listOf(OnlineChapter("c1", "Track", order = 1)), "next")
+      if (attempts == 1) {
+        OnlineChapterPage(emptyList(), "more")
+      } else {
+        OnlineChapterPage(listOf(OnlineChapter("c1", "Track", order = 1)), "next")
+      }
     }
     val paged = OnlineSourceService(
       FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
@@ -587,10 +594,13 @@ class OnlineSourceServiceTest {
       val page = thirdArg<Int>()
       assertEquals(100, arg<Int>(3))
       requests += page to arg<String?>(4)
-      OnlineChapterPage((1..100).map {
-        val order = (page - 1) * 100 + it
-        OnlineChapter("c$order", "Track", order = order)
-      }, "cursor$page")
+      OnlineChapterPage(
+        (1..100).map {
+          val order = (page - 1) * 100 + it
+          OnlineChapter("c$order", "Track", order = order)
+        },
+        "cursor$page",
+      )
     }
     val paged = OnlineSourceService(
       FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),

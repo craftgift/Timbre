@@ -64,8 +64,11 @@ internal class OnlineChapterDownloader(
   ): DownloadOutcome = transfer(ref, stream, null, stillWanted, onProgress)
 
   /** Destination belongs to the export job, never the shared playback cache. */
-  suspend fun export(ref: OnlineChapterRef, stream: ResolvedStream, destination: File): DownloadOutcome =
-    transfer(ref, stream, destination, { true }) { _, _ -> }
+  suspend fun export(
+    ref: OnlineChapterRef,
+    stream: ResolvedStream,
+    destination: File,
+  ): DownloadOutcome = transfer(ref, stream, destination, { true }) { _, _ -> }
 
   private suspend fun transfer(
     ref: OnlineChapterRef,

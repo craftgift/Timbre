@@ -28,6 +28,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ internal fun SaveFolderSheet(
   onDav: (DavSaveFolder) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val latestOnDav by rememberUpdatedState(onDav)
   var path by remember { mutableStateOf(emptyList<DavSaveFolder>()) }
   var refresh by remember { mutableIntStateOf(0) }
   ModalBottomSheet(
@@ -78,7 +80,7 @@ internal fun SaveFolderSheet(
           return@LaunchedEffect
         }
         ensureActive()
-        if (selected != null) onDav(selected)
+        if (selected != null) latestOnDav(selected)
       }
       Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -119,7 +121,11 @@ internal fun SaveFolderSheet(
         when {
           failure != null -> item {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-              Text(stringResource(failure), color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
+              Text(
+                stringResource(failure),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+              )
               TextButton(onClick = { refresh++ }) { Text(stringResource(StringsR.string.common_error_generic_retry)) }
             }
           }
@@ -154,7 +160,11 @@ internal fun SaveFolderSheet(
 }
 
 @Composable
-private fun FolderRow(label: String, badge: String? = null, onClick: () -> Unit) {
+private fun FolderRow(
+  label: String,
+  badge: String? = null,
+  onClick: () -> Unit,
+) {
   val colors = MaterialTheme.colorScheme
   Row(
     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))

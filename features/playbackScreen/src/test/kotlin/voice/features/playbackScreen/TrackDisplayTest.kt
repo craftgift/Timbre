@@ -35,10 +35,16 @@ class TrackDisplayTest {
   }
 
   private fun tag(version: Int): ByteArray {
-    fun frame(id: String, data: ByteArray) = id.encodeToByteArray() + byteArrayOf(0, 0, 0, data.size.toByte(), 0, 0) + data
+    fun frame(
+      id: String,
+      data: ByteArray,
+    ) = id.encodeToByteArray() + byteArrayOf(0, 0, 0, data.size.toByte(), 0, 0) + data
     val text = "[00:01.25]中文"
-    val lyrics = if (version == 3) "\u0001und\u0000\u0000".encodeToByteArray() + text.toByteArray(Charsets.UTF_16)
-    else "\u0003und\u0000$text".encodeToByteArray()
+    val lyrics = if (version == 3) {
+      "\u0001und\u0000\u0000".encodeToByteArray() + text.toByteArray(Charsets.UTF_16)
+    } else {
+      "\u0003und\u0000$text".encodeToByteArray()
+    }
     val picture = "\u0000image/jpeg\u0000\u0003\u0000".encodeToByteArray() + byteArrayOf(1, 2)
     val body = frame("APIC", picture) + frame("USLT", lyrics)
     return "ID3".encodeToByteArray() + byteArrayOf(version.toByte(), 0, 0, 0, 0, 0, body.size.toByte()) + body

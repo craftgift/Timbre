@@ -22,7 +22,9 @@ class ChapterPageContractTest {
   @Test
   fun parsesCursorAndAbsoluteFallbackOrder() {
     val page = SourceContract.parseChapterPage(
-      """{"items":[{"id":"x","title":"Track"}],"nextCursor":"opaque"}""", 30, 30,
+      """{"items":[{"id":"x","title":"Track"}],"nextCursor":"opaque"}""",
+      30,
+      30,
     )
     assertEquals(31, page.items.single().order)
     assertEquals("opaque", page.nextCursor)
@@ -34,12 +36,15 @@ class ChapterPageContractTest {
   @Test
   fun singleItemBatchesPreserveCursorEndAndAbsoluteOrder() {
     val first = SourceContract.parseChapterPage(
-      """{"items":[{"id":"first","title":"First"}],"nextCursor":"opaque","isStream":true}""", 1,
+      """{"items":[{"id":"first","title":"First"}],"nextCursor":"opaque","isStream":true}""",
+      1,
     )
     assertEquals("opaque", first.nextCursor)
     assertEquals(1, first.items.single().order)
     val last = SourceContract.parseChapterPage(
-      """{"items":[{"id":"last","title":"Last"}],"nextCursor":null}""", 1, 1,
+      """{"items":[{"id":"last","title":"Last"}],"nextCursor":null}""",
+      1,
+      1,
     )
     assertEquals(2, last.items.single().order)
     assertNull(last.nextCursor)

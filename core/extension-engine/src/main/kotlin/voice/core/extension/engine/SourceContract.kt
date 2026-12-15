@@ -2,11 +2,11 @@ package voice.core.extension.engine
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 
 /** One search result returned by a source script (standard fields + extras). */
 public data class SearchItem(
@@ -78,7 +78,10 @@ public object SourceContract {
     }
   }
 
-  public fun parseChapters(json: String, offset: Int = 0): List<ChapterItem> {
+  public fun parseChapters(
+    json: String,
+    offset: Int = 0,
+  ): List<ChapterItem> {
     return parseItems(json, "chapters") { item, index ->
       val id = item.stringField(listOf("chapter_id", "id", "trackId"), index)
       val title = item.stringField(listOf("title", "name"), index)
@@ -96,7 +99,11 @@ public object SourceContract {
   }
 
   /** Paging is explicit: legacy arrays cannot accidentally signal a partial list. */
-  public fun parseChapterPage(json: String, size: Int, offset: Int = 0): ChapterPage {
+  public fun parseChapterPage(
+    json: String,
+    size: Int,
+    offset: Int = 0,
+  ): ChapterPage {
     val root = try {
       json.decodeJsonLenient() as? JsonObject
     } catch (e: Exception) {

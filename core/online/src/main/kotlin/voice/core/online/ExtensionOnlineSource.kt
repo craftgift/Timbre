@@ -109,7 +109,10 @@ public interface ExtensionOnlineSource {
    * subtitle entry entirely for sources without subtitles. Defaults to
    * false, which keeps every backend that predates subtitles unchanged.
    */
-  public suspend fun subtitlesSupported(source: String, bookId: String): Boolean = false
+  public suspend fun subtitlesSupported(
+    source: String,
+    bookId: String,
+  ): Boolean = false
 
   /**
    * Subtitle cues of one chapter, relative to the chapter start, in ms.

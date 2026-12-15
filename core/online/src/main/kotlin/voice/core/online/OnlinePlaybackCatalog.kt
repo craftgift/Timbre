@@ -6,13 +6,13 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -204,7 +204,11 @@ public class OnlinePlaybackCatalog(
   }
 
   /** Extends an opted-in source near its tail; [force] requests only at the actual tail. */
-  public suspend fun ensureChapterWindow(bookId: BookId, chapterId: ChapterId, force: Boolean = false) {
+  public suspend fun ensureChapterWindow(
+    bookId: BookId,
+    chapterId: ChapterId,
+    force: Boolean = false,
+  ) {
     val ref = OnlineUri.parse(chapterId.value) ?: return
     if (OnlineUri.buildBookUri(ref.source, ref.bookId) != bookId.value) return
     val key = OnlineBookRef(ref.source, ref.bookId).key
@@ -360,7 +364,10 @@ public class OnlinePlaybackCatalog(
    * art), or null when the chapter has none / the book is not online. The
    * playback screen falls back to the book cover for null.
    */
-  public suspend fun chapterCover(bookId: BookId, chapterId: ChapterId): String? {
+  public suspend fun chapterCover(
+    bookId: BookId,
+    chapterId: ChapterId,
+  ): String? {
     val bookRef = OnlineUri.parseBookUri(bookId.value) ?: return null
     val chapterRef = OnlineUri.parse(chapterId.value) ?: return null
     if (chapterRef.source != bookRef.source || chapterRef.bookId != bookRef.bookId) {
@@ -816,7 +823,10 @@ public class OnlinePlaybackCatalog(
    * Shared by [book] and [content] so prepare does not pay for a full chapter
    * list hydrate only to throw the chapters away.
    */
-  private suspend fun assembleOnline(bookId: BookId, isCurrent: (() -> Boolean)? = null): AssembledOnline? {
+  private suspend fun assembleOnline(
+    bookId: BookId,
+    isCurrent: (() -> Boolean)? = null,
+  ): AssembledOnline? {
     val bookRef = OnlineUri.parseBookUri(bookId.value) ?: return null
     // shelf first: it is the fresher persisted copy. The search stash is only
     // a fallback for books never added - and it must be peeked, not removed:

@@ -13,7 +13,10 @@ import voice.features.bookOverview.overview.BookOverviewLayoutMode
 private const val GRID_PREFETCH_ROWS = 2
 private const val LIST_PREFETCH_ITEMS = 6
 
-internal data class ShelfCoverRequest(val uri: String, val sizePx: Int)
+internal data class ShelfCoverRequest(
+  val uri: String,
+  val sizePx: Int,
+)
 
 internal fun shelfCoverPrefetchRequests(
   visibleBooks: List<BookOverviewItemViewState>,
@@ -51,13 +54,16 @@ internal fun shelfWarmUpCoverUris(
   return localFiles + remote
 }
 
-internal fun shelfCoverImageRequest(context: Context, cover: String?, sizePx: Int): ImageRequest =
-  ImageRequest.Builder(context)
-    .data(cover)
-    .size(sizePx)
-    .crossfade(false)
-    .allowHardware(false)
-    .build()
+internal fun shelfCoverImageRequest(
+  context: Context,
+  cover: String?,
+  sizePx: Int,
+): ImageRequest = ImageRequest.Builder(context)
+  .data(cover)
+  .size(sizePx)
+  .crossfade(false)
+  .allowHardware(false)
+  .build()
 
 internal class ShelfCoverPrefetcher(
   private val context: Context,

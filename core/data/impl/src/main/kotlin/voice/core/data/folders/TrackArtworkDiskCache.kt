@@ -15,7 +15,10 @@ internal class TrackArtworkDiskCache(filesDir: File) {
   private val directory = File(filesDir, "track-artwork")
   private val lock = Mutex()
 
-  suspend fun read(bookId: BookId, chapterId: ChapterId): ByteArray? = lock.withLock {
+  suspend fun read(
+    bookId: BookId,
+    chapterId: ChapterId,
+  ): ByteArray? = lock.withLock {
     currentCoroutineContext().ensureActive()
     val file = File(directory, fileName(bookId, chapterId))
     if (!file.isFile || file.length() !in 1..MAX_COVER_BYTES.toLong()) {
@@ -32,9 +35,13 @@ internal class TrackArtworkDiskCache(filesDir: File) {
     bytes
   }
 
-  suspend fun write(bookId: BookId, chapterId: ChapterId, bytes: ByteArray): Unit = lock.withLock {
+  suspend fun write(
+    bookId: BookId,
+    chapterId: ChapterId,
+    bytes: ByteArray,
+  ): Unit = lock.withLock {
     currentCoroutineContext().ensureActive()
-    if (bytes.size !in 1..MAX_COVER_BYTES || !bytes.isSupportedArtwork() || !directory.mkdirs() && !directory.isDirectory) {
+    if (bytes.size !in 1..MAX_COVER_BYTES || !bytes.isSupportedArtwork() || (!directory.mkdirs() && !directory.isDirectory)) {
       return@withLock
     }
     val target = File(directory, fileName(bookId, chapterId))
@@ -53,7 +60,10 @@ internal class TrackArtworkDiskCache(filesDir: File) {
     }
   }
 
-  suspend fun clear(bookId: BookId, chapterId: ChapterId): Unit = lock.withLock {
+  suspend fun clear(
+    bookId: BookId,
+    chapterId: ChapterId,
+  ): Unit = lock.withLock {
     currentCoroutineContext().ensureActive()
     File(directory, fileName(bookId, chapterId)).delete()
   }
@@ -74,7 +84,10 @@ internal class TrackArtworkDiskCache(filesDir: File) {
     }
   }
 
-  private fun fileName(bookId: BookId, chapterId: ChapterId): String {
+  private fun fileName(
+    bookId: BookId,
+    chapterId: ChapterId,
+  ): String {
     val key = "${bookId.value}\u0000${chapterId.value}".encodeToByteArray()
     return MessageDigest.getInstance("SHA-256").digest(key).joinToString("") { "%02x".format(it) } + ".cover"
   }

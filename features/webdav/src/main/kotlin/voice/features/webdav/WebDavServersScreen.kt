@@ -156,7 +156,10 @@ private fun WebDavServersView(
 }
 
 @Composable
-private fun WebDavDeleteConfirmView(viewState: WebDavServersViewState, listener: WebDavServersViewModel) {
+private fun WebDavDeleteConfirmView(
+  viewState: WebDavServersViewState,
+  listener: WebDavServersViewModel,
+) {
   AlertDialog(
     onDismissRequest = listener::dismissDelete,
     title = {

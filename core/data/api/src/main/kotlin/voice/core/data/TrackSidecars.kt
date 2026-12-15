@@ -7,13 +7,26 @@ import java.io.DataInputStream
 import java.io.InputStream
 
 public fun interface TrackSidecarReader {
-  public suspend fun read(bookId: BookId, chapterId: ChapterId): TrackSidecars
+  public suspend fun read(
+    bookId: BookId,
+    chapterId: ChapterId,
+  ): TrackSidecars
 
-  public suspend fun cachedCover(bookId: BookId, chapterId: ChapterId): ByteArray? = null
+  public suspend fun cachedCover(
+    bookId: BookId,
+    chapterId: ChapterId,
+  ): ByteArray? = null
 
-  public suspend fun cacheCover(bookId: BookId, chapterId: ChapterId, cover: ByteArray): Unit = Unit
+  public suspend fun cacheCover(
+    bookId: BookId,
+    chapterId: ChapterId,
+    cover: ByteArray,
+  ): Unit = Unit
 
-  public suspend fun clearCachedCover(bookId: BookId, chapterId: ChapterId): Unit = Unit
+  public suspend fun clearCachedCover(
+    bookId: BookId,
+    chapterId: ChapterId,
+  ): Unit = Unit
 }
 
 public fun interface RemoteTrackSidecarReader {
@@ -29,7 +42,10 @@ public class TrackSidecars(
 )
 
 /** The caller supplies regular files from a single directory. Keep case-sensitive stems intact. */
-public class TrackSidecarIndex<T : Any>(files: Iterable<T>, name: (T) -> String) {
+public class TrackSidecarIndex<T : Any>(
+  files: Iterable<T>,
+  name: (T) -> String,
+) {
   private val lyrics = mutableMapOf<String, T>()
   private val covers = mutableMapOf<String, T>()
 

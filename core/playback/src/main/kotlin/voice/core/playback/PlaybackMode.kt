@@ -5,7 +5,8 @@ import androidx.media3.common.Player
 enum class PlaybackMode {
   Sequential,
   Shuffle,
-  RepeatAll;
+  RepeatAll,
+  ;
 
   fun next(): PlaybackMode = when (this) {
     Sequential -> Shuffle
@@ -25,5 +26,4 @@ internal fun Player.applyPlaybackMode(mode: PlaybackMode) {
   shuffleModeEnabled = mode == PlaybackMode.Shuffle
 }
 
-internal fun Int.toPlaybackMode(): PlaybackMode =
-  PlaybackMode.entries.getOrElse(this) { PlaybackMode.Sequential }
+internal fun Int.toPlaybackMode(): PlaybackMode = PlaybackMode.entries.getOrElse(this) { PlaybackMode.Sequential }

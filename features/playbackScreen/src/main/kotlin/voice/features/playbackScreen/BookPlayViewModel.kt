@@ -13,6 +13,7 @@ import androidx.datastore.core.DataStore
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -21,8 +22,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.CancellationException
-import voice.core.data.TrackSidecarReader
 import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
 import voice.core.data.Book
@@ -30,6 +29,7 @@ import voice.core.data.BookId
 import voice.core.data.ChapterId
 import voice.core.data.KioskModeDemoData
 import voice.core.data.PlaybackPosition
+import voice.core.data.TrackSidecarReader
 import voice.core.data.durationMs
 import voice.core.data.markForPosition
 import voice.core.data.repo.BookRepository
@@ -53,10 +53,10 @@ import voice.core.sleeptimer.SleepTimer
 import voice.core.sleeptimer.SleepTimerMode
 import voice.core.sleeptimer.SleepTimerMode.TimedWithDuration
 import voice.core.sleeptimer.SleepTimerState
-import voice.core.ui.UNKNOWN_TIME_LABEL
 import voice.core.ui.CoverBitmapPool
-import voice.core.ui.trackArtworkCoverKey
+import voice.core.ui.UNKNOWN_TIME_LABEL
 import voice.core.ui.formatTime
+import voice.core.ui.trackArtworkCoverKey
 import voice.features.playbackScreen.batteryOptimization.BatteryOptimization
 import voice.features.sleepTimer.SleepTimerViewState
 import voice.navigation.Destination
@@ -124,7 +124,10 @@ class BookPlayViewModel(
   }
 
   @Composable
-  fun viewState(initialChapter: ChapterId? = null, preparation: kotlinx.coroutines.Deferred<Boolean>? = null): BookPlayViewState? {
+  fun viewState(
+    initialChapter: ChapterId? = null,
+    preparation: kotlinx.coroutines.Deferred<Boolean>? = null,
+  ): BookPlayViewState? {
     val kioskMode = remember { kioskModeFeatureFlag.get() }
     if (kioskMode) return kioskModeViewState()
 

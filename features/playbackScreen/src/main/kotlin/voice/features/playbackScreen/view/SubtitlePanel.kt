@@ -28,8 +28,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import voice.core.online.OnlineSubtitleCue
-import voice.core.strings.R as StringsR
 import voice.features.playbackScreen.BookPlayViewState
+import voice.core.strings.R as StringsR
 
 /**
  * 全屏字幕面板，播放页左滑打开。当前句与播放进度同步高亮并自动滚动，

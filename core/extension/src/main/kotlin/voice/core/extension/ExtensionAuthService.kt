@@ -5,8 +5,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -33,8 +33,7 @@ public class ExtensionAuthService internal constructor(
   public val accounts: StateFlow<Map<String, ExtensionAccount>> get() = session.accounts
 
   /** What the script declared about its login page, or null when unsupported. */
-  public suspend fun profile(sourceId: String): SourceProfile =
-    engineProvider.useEngine(sourceId) { it.profile }
+  public suspend fun profile(sourceId: String): SourceProfile = engineProvider.useEngine(sourceId) { it.profile }
 
   /**
    * Stores the cookies the WebView collected, then asks the source to verify

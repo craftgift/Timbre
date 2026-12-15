@@ -405,7 +405,10 @@ internal class FolderListingCache(
   private val maxEntries: Int = 20_000,
   private val nanoTime: () -> Long = System::nanoTime,
 ) {
-  private class Listing(val createdAt: Long, val entries: List<CloudDriveEntry>)
+  private class Listing(
+    val createdAt: Long,
+    val entries: List<CloudDriveEntry>,
+  )
   private val folders = LinkedHashMap<Pair<String, String>, Listing>(16, 0.75f, true)
 
   @Synchronized
@@ -417,7 +420,10 @@ internal class FolderListingCache(
   }
 
   @Synchronized
-  fun put(key: Pair<String, String>, entries: List<CloudDriveEntry>) {
+  fun put(
+    key: Pair<String, String>,
+    entries: List<CloudDriveEntry>,
+  ) {
     folders.remove(key)
     if (entries.size > maxEntries) return
     folders[key] = Listing(nanoTime(), entries)

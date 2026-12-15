@@ -4,8 +4,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -76,14 +76,20 @@ class BookPlaylistSynchronizer(
   private var syncedItemIds: List<String>? = null
 
   private val windowListener = object : Player.Listener {
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = requestChapterWindow()
+    override fun onMediaItemTransition(
+      mediaItem: MediaItem?,
+      reason: Int,
+    ) = requestChapterWindow()
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
       if (isPlaying) requestChapterWindow()
       updateWindowRetry()
     }
 
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+    override fun onPlayWhenReadyChanged(
+      playWhenReady: Boolean,
+      reason: Int,
+    ) {
       if (playWhenReady) requestChapterWindow()
       updateWindowRetry()
     }

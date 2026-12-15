@@ -52,7 +52,12 @@ public class DavSaveService(
     if (entry == null || !entry.isDirectory || directoryUrl(entry.url) != folder.url) throw DavSaveException(Reason.MISSING)
   }
 
-  public suspend fun write(folder: DavSaveFolder, name: String, file: File, mime: String): Unit = operation {
+  public suspend fun write(
+    folder: DavSaveFolder,
+    name: String,
+    file: File,
+    mime: String,
+  ): Unit = operation {
     if (name.isBlank() || !isSafeBackupPathSegment(name)) throw DavSaveException(Reason.UNSUPPORTED)
     val (server, password) = resolve(folder)
     val url = checkNotNull(strictBackupUrl(folder.url)).newBuilder().addPathSegment(name).build()

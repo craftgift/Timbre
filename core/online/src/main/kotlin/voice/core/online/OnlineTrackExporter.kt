@@ -30,7 +30,11 @@ public class OnlineTrack internal constructor(
   public val key: String = OnlineUri.build(ref.source, ref.bookId, ref.chapterId)
 }
 
-public data class ExportedTrack(val audio: File, val extras: List<File>, val partial: Boolean)
+public data class ExportedTrack(
+  val audio: File,
+  val extras: List<File>,
+  val partial: Boolean,
+)
 
 @Inject
 public class OnlineTrackExporter internal constructor(
@@ -43,7 +47,10 @@ public class OnlineTrackExporter internal constructor(
 ) {
   private val downloader = OnlineChapterDownloader(httpClient, baseUrlStore, tokenStore, cache)
 
-  public suspend fun capture(bookId: BookId, chapterId: String): OnlineTrack? {
+  public suspend fun capture(
+    bookId: BookId,
+    chapterId: String,
+  ): OnlineTrack? {
     val book = OnlineUri.parseBookUri(bookId.value) ?: return null
     val ref = OnlineUri.parse(chapterId) ?: return null
     if (book.source != ref.source || book.bookId != ref.bookId) return null
@@ -52,7 +59,10 @@ public class OnlineTrackExporter internal constructor(
   }
 
   /** The caller owns this empty private directory and cleans it up after publishing. */
-  public suspend fun prepare(track: OnlineTrack, directory: File): ExportedTrack = withContext(Dispatchers.IO) {
+  public suspend fun prepare(
+    track: OnlineTrack,
+    directory: File,
+  ): ExportedTrack = withContext(Dispatchers.IO) {
     require(directory.list()?.isEmpty() == true)
     val stem = trackFileStem(track.chapter.artist, track.title)
     val tmp = File(directory, "audio.part")
@@ -95,7 +105,11 @@ public class OnlineTrackExporter internal constructor(
     ExportedTrack(audio, extras, partial)
   }
 
-  private suspend fun saveCover(url: String, directory: File, stem: String): File {
+  private suspend fun saveCover(
+    url: String,
+    directory: File,
+    stem: String,
+  ): File {
     // A cover can be on a different host. Never attach the audio request's headers.
     val request = Request.Builder().url(url).build()
     return httpClient.newCall(request).execute().use { response ->
@@ -131,7 +145,10 @@ public class OnlineTrackExporter internal constructor(
 
 private const val MAX_COVER_BYTES = 16 * 1024 * 1024
 
-internal fun trackFileStem(artist: String, title: String): String {
+internal fun trackFileStem(
+  artist: String,
+  title: String,
+): String {
   val name = listOf(artist.trim(), title.trim()).filter { it.isNotEmpty() }.joinToString(" - ")
     .replace(Regex("""[\\/:*?"<>|\p{Cc}]"""), "_")
     .take(80).trimEnd { it.isHighSurrogate() }.trim { it.isWhitespace() || it == '.' }
@@ -176,7 +193,10 @@ private fun RandomAccessFile.readSignature(): String {
   return String(bytes, 0, read(bytes).coerceAtLeast(0), Charsets.ISO_8859_1)
 }
 
-private fun audioExtension(head: String, available: Long): String? {
+private fun audioExtension(
+  head: String,
+  available: Long,
+): String? {
   val second = head.getOrNull(1)?.code ?: return null
   return when {
     head.startsWith("fLaC") -> "flac"

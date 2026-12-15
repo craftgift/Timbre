@@ -43,7 +43,11 @@ public class WebDavTrack internal constructor(
   }
 }
 
-public class WebDavExportedTrack internal constructor(public val audio: File, public val extras: List<File>, public val partial: Boolean)
+public class WebDavExportedTrack internal constructor(
+  public val audio: File,
+  public val extras: List<File>,
+  public val partial: Boolean,
+)
 
 @Inject
 public class WebDavTrackExporter(
@@ -53,7 +57,10 @@ public class WebDavTrackExporter(
   private val secrets: WebDavSecrets,
   private val client: WebDavClient,
 ) {
-  public suspend fun capture(bookId: BookId, chapterId: ChapterId): WebDavTrack? = withContext(Dispatchers.IO) {
+  public suspend fun capture(
+    bookId: BookId,
+    chapterId: ChapterId,
+  ): WebDavTrack? = withContext(Dispatchers.IO) {
     val audio = strictBackupUrl(chapterId.value) ?: return@withContext null
     val book = strictBackupUrl(bookId.value) ?: return@withContext null
     val name = audio.pathSegments.last()
@@ -81,7 +88,10 @@ public class WebDavTrackExporter(
   }
 
   /** Stages only new files in the caller's private directory. No destination credentials are used here. */
-  public suspend fun prepare(track: WebDavTrack, directory: File): WebDavExportedTrack {
+  public suspend fun prepare(
+    track: WebDavTrack,
+    directory: File,
+  ): WebDavExportedTrack {
     val created = mutableListOf<File>()
     try {
       return withContext(Dispatchers.IO) {
@@ -110,7 +120,10 @@ public class WebDavTrackExporter(
           emptyList()
         }
         val index = TrackSidecarIndex(files.filterNot { it.isDirectory }) { it.name }
-        suspend fun extra(resource: WebDavResource?, limit: Long) {
+        suspend fun extra(
+          resource: WebDavResource?,
+          limit: Long,
+        ) {
           if (resource == null) return
           val _ = requireSource(track)
           var staged: File? = null
@@ -167,9 +180,16 @@ private fun File.hasAudioSignature(): Boolean = RandomAccessFile(this, "r").use 
       val index = third shr 4
       val rateIndex = (third shr 2) and 3
       if (index !in 1..14 || rateIndex == 3) return false
-      val bitrates = if (version == 3) intArrayOf(0,32,40,48,56,64,80,96,112,128,160,192,224,256,320)
-      else intArrayOf(0,8,16,24,32,40,48,56,64,80,96,112,128,144,160)
-      val sampleRate = intArrayOf(44100,48000,32000)[rateIndex] / when (version) { 3 -> 1; 2 -> 2; else -> 4 }
+      val bitrates = if (version == 3) {
+        intArrayOf(0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
+      } else {
+        intArrayOf(0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
+      }
+      val sampleRate = intArrayOf(44100, 48000, 32000)[rateIndex] / when (version) {
+        3 -> 1
+        2 -> 2
+        else -> 4
+      }
       val frame = (if (version == 3) 144000 else 72000) * bitrates[index] / sampleRate + ((third shr 1) and 1)
       remaining >= frame
     }

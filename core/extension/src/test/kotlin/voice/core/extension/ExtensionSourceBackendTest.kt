@@ -115,12 +115,16 @@ class ExtensionSourceBackendTest {
     val recorded = RecordedEngine(emptyMap())
     val defaults = voice.core.online.OnlineChapterPagingOptions(30, 5)
     assertEquals(defaults, backendWith(recorded.responses, recorded).chapterPagingOptions("jdr:demo"))
-    val configured = pkg.copy(manifest = manifest.copy(sources = listOf(
-      manifest.sources.single().copy(
-        capabilities = listOf(voice.core.extension.engine.ExtensionSourceMeta.CAP_CHAPTER_PAGING),
-        chapterPagingOptions = voice.core.extension.engine.ExtensionChapterPagingOptions(1, 0),
+    val configured = pkg.copy(
+      manifest = manifest.copy(
+        sources = listOf(
+          manifest.sources.single().copy(
+            capabilities = listOf(voice.core.extension.engine.ExtensionSourceMeta.CAP_CHAPTER_PAGING),
+            chapterPagingOptions = voice.core.extension.engine.ExtensionChapterPagingOptions(1, 0),
+          ),
+        ),
       ),
-    )))
+    )
     val backend = backendWith(recorded.responses, recorded, configured)
     assertEquals(voice.core.online.OnlineChapterPagingOptions(1, 0), backend.chapterPagingOptions("jdr:demo"))
     assertEquals(defaults, backend.chapterPagingOptions("jdr:missing"))
@@ -128,14 +132,21 @@ class ExtensionSourceBackendTest {
 
   @Test
   fun chapterPagingIsOptInAndForwardsCursorAndExtras() = runTest {
-    val recorded = RecordedEngine(mapOf(
-      "search" to """[{"id":"b","bookTitle":"Book","cursor":"searchOnly","album":"test"}]""",
-      "chapters" to """{"items":[{"id":"c","title":"Track","mediaMid":"media","anchor":"Singer","cover":"https://cdn.example.com/c.jpg"}],"nextCursor":"next"}""",
-      "audio" to """"https://cdn.example.com/c.mp3"""",
-    ))
-    val pagingPkg = pkg.copy(manifest = manifest.copy(sources = listOf(
-      manifest.sources.single().copy(capabilities = listOf(voice.core.extension.engine.ExtensionSourceMeta.CAP_CHAPTER_PAGING)),
-    )))
+    val recorded = RecordedEngine(
+      mapOf(
+        "search" to """[{"id":"b","bookTitle":"Book","cursor":"searchOnly","album":"test"}]""",
+        "chapters" to
+          """{"items":[{"id":"c","title":"Track","mediaMid":"media","anchor":"Singer","cover":"https://cdn.example.com/c.jpg"}],"nextCursor":"next"}""",
+        "audio" to """"https://cdn.example.com/c.mp3"""",
+      ),
+    )
+    val pagingPkg = pkg.copy(
+      manifest = manifest.copy(
+        sources = listOf(
+          manifest.sources.single().copy(capabilities = listOf(voice.core.extension.engine.ExtensionSourceMeta.CAP_CHAPTER_PAGING)),
+        ),
+      ),
+    )
     val backend = backendWith(recorded.responses, recorded, pagingPkg)
     assertTrue(backend.supportsChapterPaging("jdr:demo"))
     assertEquals(1, backend.search("jdr:demo", "Book").size)

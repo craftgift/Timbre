@@ -1,10 +1,10 @@
 package voice.features.bookOverview.views
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
 import voice.core.data.BookId
 import voice.features.bookOverview.overview.BookOverviewItemViewState
 import voice.features.bookOverview.overview.BookOverviewLayoutMode
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class ShelfCoverPrefetchTest {
   @Test
@@ -86,7 +86,10 @@ class ShelfCoverPrefetchTest {
     assertEquals(listOf("file:/online/one.img", "file:/online/two.img"), uris)
   }
 
-  private fun book(id: Int, cover: String?) = BookOverviewItemViewState(
+  private fun book(
+    id: Int,
+    cover: String?,
+  ) = BookOverviewItemViewState(
     id = BookId("file:///books/$id"),
     name = "Book $id",
     author = null,

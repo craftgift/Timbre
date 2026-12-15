@@ -14,8 +14,7 @@ import kotlin.test.assertEquals
  */
 class LivePlaybackOverlayRegressionTest {
 
-  private fun chapter(name: String): Chapter =
-    Chapter(ChapterId("online://play?c=$name"), name, 30_000, Instant.EPOCH, 0, emptyList())
+  private fun chapter(name: String): Chapter = Chapter(ChapterId("online://play?c=$name"), name, 30_000, Instant.EPOCH, 0, emptyList())
 
   private val saved = book(chapters = listOf("c1", "c2").map(::chapter))
 

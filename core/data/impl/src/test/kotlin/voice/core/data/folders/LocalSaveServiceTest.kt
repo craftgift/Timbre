@@ -75,8 +75,20 @@ class LocalSaveServiceTest {
     }
 
     override fun getType(uri: Uri) = Document.MIME_TYPE_DIR
-    override fun insert(uri: Uri, values: ContentValues?): Uri = error("Unexpected create")
-    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = error("Unexpected delete")
-    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = error("Unexpected update")
+    override fun insert(
+      uri: Uri,
+      values: ContentValues?,
+    ): Uri = error("Unexpected create")
+    override fun delete(
+      uri: Uri,
+      selection: String?,
+      selectionArgs: Array<out String>?,
+    ): Int = error("Unexpected delete")
+    override fun update(
+      uri: Uri,
+      values: ContentValues?,
+      selection: String?,
+      selectionArgs: Array<out String>?,
+    ): Int = error("Unexpected update")
   }
 }

@@ -104,7 +104,7 @@ class WebDavBrowseNavigationRegressionTest {
     val viewModel = model(autoStart = false)
     testScheduler.runCurrent()
     coVerify(exactly = 0) { val _ = library.server(any()) }
-      coVerify(exactly = 0) { val _ = library.list(any(), any(), any()) }
+    coVerify(exactly = 0) { val _ = library.list(any(), any(), any()) }
     viewModel.start(sub.url)
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { viewModel.viewState() }.test {
       assertEquals(sub.url, awaitState { !it.loading }.path)

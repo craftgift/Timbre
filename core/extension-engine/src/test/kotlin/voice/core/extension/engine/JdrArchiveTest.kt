@@ -34,15 +34,23 @@ class JdrArchiveTest {
 
   @Test
   fun chapterPagingOptionsAreOptionalAndUseFieldDefaults() {
-    fun source(options: String): ExtensionSourceMeta = JdrArchive.parse(zip(
-      "manifest.json" to validManifest("""[{"id":"demo","name":"Demo","script":"demo.js","capabilities":["chapterPaging"]$options}]"""),
-      "demo.js" to demoScript,
-    )).manifest.sources.single()
+    fun source(options: String): ExtensionSourceMeta = JdrArchive.parse(
+      zip(
+        "manifest.json" to validManifest("""[{"id":"demo","name":"Demo","script":"demo.js","capabilities":["chapterPaging"]$options}]"""),
+        "demo.js" to demoScript,
+      ),
+    ).manifest.sources.single()
 
     assertEquals(null, source("").chapterPagingOptions)
     assertEquals(ExtensionChapterPagingOptions(30, 5), source(""", "chapterPagingOptions":{}""").chapterPagingOptions)
-    assertEquals(ExtensionChapterPagingOptions(1, 0), source(""", "chapterPagingOptions":{"pageSize":1,"prefetchDistance":0}""").chapterPagingOptions)
-    assertEquals(ExtensionChapterPagingOptions(100, 100), source(""", "chapterPagingOptions":{"pageSize":100,"prefetchDistance":100}""").chapterPagingOptions)
+    assertEquals(
+      ExtensionChapterPagingOptions(1, 0),
+      source(""", "chapterPagingOptions":{"pageSize":1,"prefetchDistance":0}""").chapterPagingOptions,
+    )
+    assertEquals(
+      ExtensionChapterPagingOptions(100, 100),
+      source(""", "chapterPagingOptions":{"pageSize":100,"prefetchDistance":100}""").chapterPagingOptions,
+    )
     assertEquals(ExtensionChapterPagingOptions(1, 5), source(""", "chapterPagingOptions":{"pageSize":1}""").chapterPagingOptions)
   }
 
@@ -50,10 +58,12 @@ class JdrArchiveTest {
   fun rejectsChapterPagingOptionsOutsideAllowedRanges() {
     listOf("""{"pageSize":0}""", """{"pageSize":101}""", """{"prefetchDistance":-1}""", """{"prefetchDistance":101}""").forEach { options ->
       assertFailsWith<JdrFormatException> {
-        JdrArchive.parse(zip(
-          "manifest.json" to validManifest("""[{"id":"demo","name":"Demo","script":"demo.js","chapterPagingOptions":$options}]"""),
-          "demo.js" to demoScript,
-        ))
+        JdrArchive.parse(
+          zip(
+            "manifest.json" to validManifest("""[{"id":"demo","name":"Demo","script":"demo.js","chapterPagingOptions":$options}]"""),
+            "demo.js" to demoScript,
+          ),
+        )
       }
     }
   }
@@ -69,10 +79,12 @@ class JdrArchiveTest {
       """false""",
     ).forEach { options ->
       assertFailsWith<JdrFormatException> {
-        JdrArchive.parse(zip(
-          "manifest.json" to validManifest("""[{"id":"demo","name":"Demo","script":"demo.js","chapterPagingOptions":$options}]"""),
-          "demo.js" to demoScript,
-        ))
+        JdrArchive.parse(
+          zip(
+            "manifest.json" to validManifest("""[{"id":"demo","name":"Demo","script":"demo.js","chapterPagingOptions":$options}]"""),
+            "demo.js" to demoScript,
+          ),
+        )
       }
     }
   }

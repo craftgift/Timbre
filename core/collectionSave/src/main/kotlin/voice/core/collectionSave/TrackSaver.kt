@@ -26,9 +26,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import voice.core.data.folders.LocalSaveService
 import voice.core.data.BookId
 import voice.core.data.ChapterId
+import voice.core.data.folders.LocalSaveService
 import voice.core.online.ExportedTrack
 import voice.core.online.OnlineTrack
 import voice.core.online.OnlineTrackExporter
@@ -48,10 +48,18 @@ sealed interface SaveTarget {
   val label: String
 
   @Serializable
-  data class Local(val tree: String, override val label: String) : SaveTarget
+  data class Local(
+    val tree: String,
+    override val label: String,
+  ) : SaveTarget
 
   @Serializable
-  data class Dav(val serverId: String, val binding: String, val url: String, override val label: String) : SaveTarget {
+  data class Dav(
+    val serverId: String,
+    val binding: String,
+    val url: String,
+    override val label: String,
+  ) : SaveTarget {
     fun folder() = DavSaveFolder(serverId, binding, url, label)
   }
 }
@@ -63,11 +71,24 @@ internal object TargetSerializer : Serializer<SaveTarget?> {
   } catch (e: SerializationException) {
     throw CorruptionException("Invalid collection destination", e)
   }
-  override suspend fun writeTo(t: SaveTarget?, output: OutputStream) = output.write(Json.encodeToString(t).encodeToByteArray())
+  override suspend fun writeTo(
+    t: SaveTarget?,
+    output: OutputStream,
+  ) = output.write(Json.encodeToString(t).encodeToByteArray())
 }
 
 enum class SaveResult {
-  SAVED, PARTIAL, RUNNING, CONFLICT, AUTH, CHANGED, UNSUPPORTED, UNWRITABLE, NETWORK, FAILED;
+  SAVED,
+  PARTIAL,
+  RUNNING,
+  CONFLICT,
+  AUTH,
+  CHANGED,
+  UNSUPPORTED,
+  UNWRITABLE,
+  NETWORK,
+  FAILED,
+  ;
 
   companion object {
     fun failure(e: Exception): SaveResult = when (e) {
@@ -113,7 +134,10 @@ class TrackSaver internal constructor(
     dav: DavSaveService,
     webDavTrackExporter: WebDavTrackExporter,
   ) : this(
-    application, exporter, local, dav,
+    application,
+    exporter,
+    local,
+    dav,
     DataStoreFactory.create(TargetSerializer, corruptionHandler = ReplaceFileCorruptionHandler<SaveTarget?> { null }) {
       File(application.noBackupFilesDir, "collection/target.json")
     },
@@ -127,7 +151,10 @@ class TrackSaver internal constructor(
 
   suspend fun current(): SaveTarget? = store.data.first()
 
-  public suspend fun capture(bookId: BookId, chapterId: ChapterId): CapturedTrack? {
+  public suspend fun capture(
+    bookId: BookId,
+    chapterId: ChapterId,
+  ): CapturedTrack? {
     exporter.capture(bookId, chapterId.value)?.let { return CapturedTrack(it.key, it.title, online = it) }
     val webDav = webDavTrackExporter?.capture(bookId, chapterId) ?: return null
     return CapturedTrack(webDav.key, webDav.title, webDav = webDav)
@@ -155,7 +182,10 @@ class TrackSaver internal constructor(
     }
   }
 
-  private suspend fun releaseUnused(previous: SaveTarget?, selected: SaveTarget?) {
+  private suspend fun releaseUnused(
+    previous: SaveTarget?,
+    selected: SaveTarget?,
+  ) {
     if (previous !is SaveTarget.Local || previous.tree == (selected as? SaveTarget.Local)?.tree) return
     if (active.values.any { it is SaveTarget.Local && it.tree == previous.tree }) return
     // A provider may have revoked the old grant already. The new selection is committed.
@@ -170,7 +200,10 @@ class TrackSaver internal constructor(
 
   // Playback screens can disappear during a transfer. The app owns the task and its staging files.
   @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-  public suspend fun save(track: CapturedTrack, target: SaveTarget): Deferred<SaveResult> = selection.withLock {
+  public suspend fun save(
+    track: CapturedTrack,
+    target: SaveTarget,
+  ): Deferred<SaveResult> = selection.withLock {
     if (track.key in active) return@withLock CompletableDeferred(SaveResult.RUNNING)
     active[track.key] = target
     // Even a cancellation before IO dispatch must enter the finally block and release the grant.
@@ -190,7 +223,10 @@ class TrackSaver internal constructor(
     }
   }
 
-  private suspend fun publish(track: CapturedTrack, target: SaveTarget): SaveResult {
+  private suspend fun publish(
+    track: CapturedTrack,
+    target: SaveTarget,
+  ): SaveResult {
     val remote = track.webDav
     if (remote != null && target is SaveTarget.Dav && remote.conflictsWith(target.folder())) return SaveResult.CONFLICT
     when (target) {

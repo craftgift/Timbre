@@ -76,7 +76,10 @@ class Mp3ExtrasTest {
     }
     val saved = source.embedMp3Extras()
     assertTrue(saved.extras.isEmpty())
-    assertContentEquals("\u0000image/jpeg\u0000\u0003\u0000".encodeToByteArray() + art, id3ArtworkAndLyrics(saved.audio.readBytes())["APIC"])
+    assertContentEquals(
+      "\u0000image/jpeg\u0000\u0003\u0000".encodeToByteArray() + art,
+      id3ArtworkAndLyrics(saved.audio.readBytes())["APIC"],
+    )
   }
 
   @Test

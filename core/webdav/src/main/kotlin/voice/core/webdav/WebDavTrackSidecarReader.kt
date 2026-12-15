@@ -37,7 +37,9 @@ public class WebDavTrackSidecarReader internal constructor(
       index = directory,
       readFile = { file, limit ->
         val url = file.siblingUrl(folder)
-        if (url == null || file.contentLength > limit) null else {
+        if (url == null || file.contentLength > limit) {
+          null
+        } else {
           client.getBytes(server, resolved.password, url.toString(), limit.toLong())?.takeIf { it.isNotEmpty() }
         }
       },
@@ -89,7 +91,10 @@ private fun ByteArray.hasNoPictureFrame(): Boolean {
   return (offset until size).all { this[it].toInt() == 0 }
 }
 
-private fun ByteArray.id3Size(start: Int, bits: Int): Int {
+private fun ByteArray.id3Size(
+  start: Int,
+  bits: Int,
+): Int {
   var length = 0
   for (i in start until start + 4) {
     val value = this[i].toInt() and 255

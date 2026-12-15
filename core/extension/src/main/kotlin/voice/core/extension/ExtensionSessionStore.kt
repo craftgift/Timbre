@@ -76,9 +76,7 @@ public data class ExtensionSessionState(
  */
 @Inject
 @SingleIn(AppScope::class)
-public class ExtensionSessionStore internal constructor(
-  private val storeFactory: ExtensionStoreFactory,
-) {
+public class ExtensionSessionStore internal constructor(private val storeFactory: ExtensionStoreFactory) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val store: DataStore<ExtensionSessionState> by lazy { storeFactory.session() }
   private val loaded = CompletableDeferred<Unit>()

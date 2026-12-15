@@ -71,7 +71,11 @@ class WebDavServersViewModel(
   private var dialogSession = 0L
   private var connectionGeneration = 0L
 
-  private data class DeleteState(val server: WebDavServer, val deleting: Boolean = false, val failed: Boolean = false)
+  private data class DeleteState(
+    val server: WebDavServer,
+    val deleting: Boolean = false,
+    val failed: Boolean = false,
+  )
 
   private val deletion = MutableStateFlow<DeleteState?>(null)
   private val reload = MutableStateFlow(0L)
@@ -91,11 +95,15 @@ class WebDavServersViewModel(
     // Keystore decrypt runs off the composition thread and only when the
     // server list changes — not on every keystroke in the edit dialog.
     val needsPasswordReEntry by produceState(initialValue = emptySet(), key1 = servers) {
-      value = if (servers.isNullOrEmpty()) emptySet() else withContext(Dispatchers.Default) {
-        try {
-          webDavLibrary.undecryptableServerIds()
-        } catch (_: IOException) {
-          emptySet()
+      value = if (servers.isNullOrEmpty()) {
+        emptySet()
+      } else {
+        withContext(Dispatchers.Default) {
+          try {
+            webDavLibrary.undecryptableServerIds()
+          } catch (_: IOException) {
+            emptySet()
+          }
         }
       }
     }

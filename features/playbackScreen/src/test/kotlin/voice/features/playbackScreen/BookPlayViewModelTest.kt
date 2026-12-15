@@ -36,8 +36,8 @@ import voice.core.online.OnlineSubtitleCue
 import voice.core.online.OnlineUri
 import voice.core.playback.CurrentBookResolver
 import voice.core.playback.LivePlaybackState
-import voice.core.playback.PlayerController
 import voice.core.playback.PlaybackMode
+import voice.core.playback.PlayerController
 import voice.core.playback.overlay
 import voice.core.playback.playstate.PlayStateManager
 import voice.core.sleeptimer.SleepTimer
@@ -915,7 +915,7 @@ class BookPlayViewModelTest {
         every { bufferingFlow } returns buffering
       },
       sidecarReader = voice.core.data.TrackSidecarReader { _, _ -> voice.core.data.TrackSidecars() },
-    onlinePlaybackCatalog = mockk {
+      onlinePlaybackCatalog = mockk {
         every { isOnlineBookId(any()) } returns true
         every { playbackErrors } returns MutableSharedFlow()
         every { durationsVersion } returns MutableStateFlow(0)
@@ -978,7 +978,7 @@ class BookPlayViewModelTest {
         every { playState } returns playStateFlow.value
       },
       sidecarReader = voice.core.data.TrackSidecarReader { _, _ -> voice.core.data.TrackSidecars() },
-    onlinePlaybackCatalog = mockk {
+      onlinePlaybackCatalog = mockk {
         every { isOnlineBookId(any()) } returns false
         every { playbackErrors } returns MutableSharedFlow()
         coEvery { supportsChapterPaging(any()) } returns false

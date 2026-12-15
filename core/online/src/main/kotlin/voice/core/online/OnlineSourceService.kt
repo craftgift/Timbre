@@ -105,7 +105,11 @@ public class OnlineSourceService @Inject internal constructor(
       return size > 24
     }
   }
-  private data class ChapterPagingSession(val page: Int, val cursor: String?, val chapters: List<OnlineChapter>)
+  private data class ChapterPagingSession(
+    val page: Int,
+    val cursor: String?,
+    val chapters: List<OnlineChapter>,
+  )
   private val chapterRequests = ChapterWindowRequests()
   private val chapterPagingSessions = object : LinkedHashMap<String, ChapterPagingSession>(0, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ChapterPagingSession>): Boolean = size > 24
@@ -134,7 +138,10 @@ public class OnlineSourceService @Inject internal constructor(
     return extensionSources.firstOrNull { it.handles(source) }
   }
 
-  internal fun captureTrack(ref: OnlineChapterRef, order: Int?): OnlineTrackSource {
+  internal fun captureTrack(
+    ref: OnlineChapterRef,
+    order: Int?,
+  ): OnlineTrackSource {
     return extensionBackendFor(ref.source)?.captureTrack(ref.source, ref.bookId, ref.chapterId, order)
       ?: OnlineTrackSource(
         audio = { resolveDirectUrl(ref.source, ref.bookId, ref.chapterId, order) },
@@ -355,8 +362,7 @@ public class OnlineSourceService @Inject internal constructor(
     return chapters
   }
 
-  public suspend fun supportsChapterPaging(source: String): Boolean =
-    extensionBackendFor(source)?.supportsChapterPaging(source) == true
+  public suspend fun supportsChapterPaging(source: String): Boolean = extensionBackendFor(source)?.supportsChapterPaging(source) == true
 
   public suspend fun chapterPage(
     source: String,
@@ -374,21 +380,23 @@ public class OnlineSourceService @Inject internal constructor(
     }
   }
 
-  private suspend fun initialChapterWindow(source: String, bookId: String): List<OnlineChapter> =
-    chapterRequests.withLock("$source::$bookId") { isCurrent ->
-      val key = "$source::$bookId"
+  private suspend fun initialChapterWindow(
+    source: String,
+    bookId: String,
+  ): List<OnlineChapter> = chapterRequests.withLock("$source::$bookId") { isCurrent ->
+    val key = "$source::$bookId"
+    if (!isCurrent()) throw CancellationException("Chapter window invalidated")
+    synchronized(chapterPagingSessions) { chapterPagingSessions[key] }?.let { return@withLock it.chapters }
+    val options = extensionBackendFor(source)?.chapterPagingOptions(source) ?: OnlineChapterPagingOptions()
+    val result = chapterPage(source, bookId, size = options.pageSize)
+    val chapters = result.items.distinctBy { it.id }
+    if (chapters.isEmpty()) throw OnlineSourceException("the source returned no chapters; please retry")
+    synchronized(chapterPagingSessions) {
       if (!isCurrent()) throw CancellationException("Chapter window invalidated")
-      synchronized(chapterPagingSessions) { chapterPagingSessions[key] }?.let { return@withLock it.chapters }
-      val options = extensionBackendFor(source)?.chapterPagingOptions(source) ?: OnlineChapterPagingOptions()
-      val result = chapterPage(source, bookId, size = options.pageSize)
-      val chapters = result.items.distinctBy { it.id }
-      if (chapters.isEmpty()) throw OnlineSourceException("the source returned no chapters; please retry")
-      synchronized(chapterPagingSessions) {
-        if (!isCurrent()) throw CancellationException("Chapter window invalidated")
-        chapterPagingSessions[key] = ChapterPagingSession(1, result.nextCursor, chapters)
-      }
-      chapters
+      chapterPagingSessions[key] = ChapterPagingSession(1, result.nextCursor, chapters)
     }
+    chapters
+  }
 
   /**
    * Loads at most one batch within the source's prefetch distance.

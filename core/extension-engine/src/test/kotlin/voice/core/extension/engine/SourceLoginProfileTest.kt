@@ -144,7 +144,10 @@ class SourceLoginProfileTest {
     server.enqueue(MockResponse.Builder().body("""{"ret":200,"data":{"nickname":"听书人"}}""").build())
     val jar = object : SourceCookieJar {
       override fun get(url: String): String = "1&_token=xyz"
-      override fun store(url: String, setCookies: List<String>) = Unit
+      override fun store(
+        url: String,
+        setCookies: List<String>,
+      ) = Unit
       override fun clear() = Unit
     }
     val script = """

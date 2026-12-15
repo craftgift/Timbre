@@ -47,11 +47,12 @@ class WebDavTrackExporterTest {
   private lateinit var book: BookId
   private lateinit var song: ChapterId
   private var length = 4096L
-  private val mp3 = "ID3".encodeToByteArray() + byteArrayOf(4,0,0,0,0,0,4,0,0,0,0,-1,-5,-112,0)
+  private val mp3 = "ID3".encodeToByteArray() + byteArrayOf(4, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, -1, -5, -112, 0)
 
   @Before fun setup() {
     server.start()
-    store = MemoryDataStore(listOf(WebDavServer("source", "Music", server.url("/dav").toString(), "source", testWebDavSecrets().encrypt("pw"))))
+    store =
+      MemoryDataStore(listOf(WebDavServer("source", "Music", server.url("/dav").toString(), "source", testWebDavSecrets().encrypt("pw"))))
     book = BookId(server.url("/dav/music").toString())
     song = ChapterId("${book.value}/A+B.mp3")
     val content = mockk<BookContent> {
@@ -72,7 +73,7 @@ class WebDavTrackExporterTest {
     length = 3L * 1024 * 1024
     val audio = mp3.copyOf(length.toInt())
     val lyrics = "[00:01.00]中文".encodeToByteArray().copyOf(4096)
-    val cover = byteArrayOf(-1,-40,-1).copyOf(4096)
+    val cover = byteArrayOf(-1, -40, -1).copyOf(4096)
     server.enqueue(response(audio))
     server.enqueue(regressionDavListing("/dav/music/", "/dav/music/A+B.LRC", "/dav/music/A+B.jpg", "/dav/music/other.png"))
     server.enqueue(response(lyrics))
@@ -95,7 +96,9 @@ class WebDavTrackExporterTest {
   @Test fun missingAttachmentsAreNormalButFailuresArePartial() = runBlocking {
     for (missing in listOf(true, false)) {
       server.enqueue(response(mp3.copyOf(4096)))
-      if (missing) server.enqueue(regressionDavListing("/dav/music/")) else {
+      if (missing) {
+        server.enqueue(regressionDavListing("/dav/music/"))
+      } else {
         server.enqueue(regressionDavListing("/dav/music/A+B.lrc", "/dav/music/A+B.png"))
         server.enqueue(MockResponse.Builder().code(302).setHeader("Location", "/outside").build())
         server.enqueue(response("\u0089PNG\r\n\u001a\n".toByteArray(Charsets.ISO_8859_1).copyOf(4096)))
@@ -110,8 +113,11 @@ class WebDavTrackExporterTest {
   @Test fun rejectsRedirectPartialEmptyTruncatedAndFakeAudio() = runBlocking {
     val responses = listOf(
       MockResponse.Builder().code(302).setHeader("Location", "/other").build(),
-      MockResponse.Builder().code(206).build(), response(byteArrayOf()), response(mp3.copyOf(400)),
-      response("<html>".encodeToByteArray().copyOf(4096)), response(mp3.copyOf(4096).apply { this[14] = 0 }),
+      MockResponse.Builder().code(206).build(),
+      response(byteArrayOf()),
+      response(mp3.copyOf(400)),
+      response("<html>".encodeToByteArray().copyOf(4096)),
+      response(mp3.copyOf(4096).apply { this[14] = 0 }),
     )
     for (response in responses) {
       server.enqueue(response)
@@ -151,8 +157,10 @@ class WebDavTrackExporterTest {
 
   @Test fun cancellationInterruptsStalledBodyAndRemovesStagingFile() = runBlocking {
     length = 1024 * 1024L
-    server.enqueue(MockResponse.Builder().body(Buffer().write(mp3.copyOf(length.toInt())))
-      .throttleBody(8192, 1, TimeUnit.SECONDS).build())
+    server.enqueue(
+      MockResponse.Builder().body(Buffer().write(mp3.copyOf(length.toInt())))
+        .throttleBody(8192, 1, TimeUnit.SECONDS).build(),
+    )
     val track = capture()
     val job = launch(Dispatchers.IO) { val _ = exporter.prepare(track, temp.root) }
     withTimeout(5000) { while (File(temp.root, "A+B.mp3").length() == 0L) delay(10) }

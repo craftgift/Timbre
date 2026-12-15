@@ -99,7 +99,12 @@ class HtmlExtractTest {
   @Test
   fun htmlIsParsedWithHtmlEntities() {
     val rows = parse(
-      HtmlExtract.select("<ul><li><a href='/b?a=1&amp;b=2'>书名 &amp; 副标题</a></li></ul>", "li", "https://s.example.com/", mapOf("t" to "a@text", "u" to "a@href")),
+      HtmlExtract.select(
+        "<ul><li><a href='/b?a=1&amp;b=2'>书名 &amp; 副标题</a></li></ul>",
+        "li",
+        "https://s.example.com/",
+        mapOf("t" to "a@text", "u" to "a@href"),
+      ),
     )
     val row = rows[0] as JsonObject
     assertEquals("书名 & 副标题", row.string("t"))

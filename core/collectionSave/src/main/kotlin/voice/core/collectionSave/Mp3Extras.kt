@@ -56,7 +56,11 @@ internal fun ExportedTrack.embedMp3Extras(): ExportedTrack {
   }
 }
 
-private data class Addition(val file: File, val id: String, val payload: ByteArray)
+private data class Addition(
+  val file: File,
+  val id: String,
+  val payload: ByteArray,
+)
 private data class Tag(
   val version: Int,
   val body: ByteArray,
@@ -97,7 +101,10 @@ private fun DataInputStream.readTag(): Tag? {
   return Tag(version, body, offset, frames, writable)
 }
 
-private fun ByteArray.sizeAt(start: Int, bits: Int): Int {
+private fun ByteArray.sizeAt(
+  start: Int,
+  bits: Int,
+): Int {
   var size = 0
   for (i in start until start + 4) {
     val value = this[i].toInt() and 255

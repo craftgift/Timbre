@@ -12,7 +12,10 @@ internal class ChapterWindowRequests {
 
   private val active = mutableMapOf<String, Entry>()
 
-  suspend fun <T> withLock(key: String, block: suspend (isCurrent: () -> Boolean) -> T): T {
+  suspend fun <T> withLock(
+    key: String,
+    block: suspend (isCurrent: () -> Boolean) -> T,
+  ): T {
     val entry = synchronized(this) { active.getOrPut(key) { Entry() }.also { it.callers++ } }
     try {
       return entry.mutex.withLock {

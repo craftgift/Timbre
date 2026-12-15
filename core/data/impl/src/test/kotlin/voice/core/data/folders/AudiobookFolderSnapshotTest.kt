@@ -29,7 +29,10 @@ class AudiobookFolderSnapshotTest {
     val uri = tree("shared")
     val fixture = Fixture(mapOf(FolderType.SingleFolder to setOf(uri)))
     val context = ApplicationProvider.getApplicationContext<Application>()
-    context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    context.contentResolver.takePersistableUriPermission(
+      uri,
+      android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+    )
     val _ = fixture.saveGrants.updateData { setOf(uri) }
     fixture.folders.remove(uri, FolderType.SingleFolder)
     assertTrue(context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission })
@@ -44,7 +47,10 @@ class AudiobookFolderSnapshotTest {
     val child = DocumentsContract.buildDocumentUriUsingTree(uri, "opaque-id")
     val fixture = Fixture(mapOf(FolderType.SingleFolder to setOf(child)))
     val context = ApplicationProvider.getApplicationContext<Application>()
-    context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    context.contentResolver.takePersistableUriPermission(
+      uri,
+      android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+    )
     val _ = fixture.saveGrants.updateData { setOf(uri) }
 
     LocalSaveServiceImpl(context, fixture.folders, fixture.saveGrants).release(uri)

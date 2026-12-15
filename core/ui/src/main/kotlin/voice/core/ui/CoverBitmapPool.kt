@@ -30,14 +30,22 @@ import voice.core.data.ChapterId
  * rewritten under a stable path and last-modified keys are disabled, so both
  * caches serve the decode from whenever the bitmap was first loaded.
  */
-public fun trackArtworkCoverKey(bookId: BookId, chapterId: ChapterId): String =
-  "track-artwork:${bookId.value}:${chapterId.value}"
+public fun trackArtworkCoverKey(
+  bookId: BookId,
+  chapterId: ChapterId,
+): String = "track-artwork:${bookId.value}:${chapterId.value}"
 
 public object CoverBitmapPool {
   private const val MAX_ENTRIES = 64
   private const val MAX_BYTES = 48 * 1024 * 1024
-  private data class Key(val uri: String, val sizePx: Int)
-  private data class Entry(val bitmap: Bitmap, val fingerprint: String?)
+  private data class Key(
+    val uri: String,
+    val sizePx: Int,
+  )
+  private data class Entry(
+    val bitmap: Bitmap,
+    val fingerprint: String?,
+  )
   private val bitmaps = LinkedHashMap<Key, Entry>(32, 0.75F, true)
   private var version = 0
   private val revisions = mutableStateMapOf<String, Int>()
@@ -45,12 +53,19 @@ public object CoverBitmapPool {
 
   public fun revision(uri: String?): Int = uri?.let { revisions[it] } ?: 0
 
-  public fun get(uri: String?, sizePx: Int): Bitmap? {
+  public fun get(
+    uri: String?,
+    sizePx: Int,
+  ): Bitmap? {
     if (uri == null) return null
     synchronized(bitmaps) { return bitmaps[Key(uri, sizePx)]?.bitmap }
   }
 
-  public fun getMatching(uri: String, sizePx: Int, fingerprint: String): Bitmap? = synchronized(bitmaps) {
+  public fun getMatching(
+    uri: String,
+    sizePx: Int,
+    fingerprint: String,
+  ): Bitmap? = synchronized(bitmaps) {
     bitmaps[Key(uri, sizePx)]?.takeIf { it.fingerprint == fingerprint }?.bitmap
   }
 
@@ -70,7 +85,12 @@ public object CoverBitmapPool {
     }
   }
 
-  public fun put(uri: String, sizePx: Int, bitmap: Bitmap, fingerprint: String? = null) {
+  public fun put(
+    uri: String,
+    sizePx: Int,
+    bitmap: Bitmap,
+    fingerprint: String? = null,
+  ) {
     // Coil 2 把返回的 Bitmap 同时放进自己的内存缓存，且淘汰后可能回收复用
     // （复用会清空像素）。池里必须持有自己的副本，否则会出现空白/串图。
     val copy = bitmap.config?.let { runCatching { bitmap.copy(it, false) }.getOrNull() } ?: return
@@ -106,7 +126,7 @@ public object CoverBitmapPool {
 public fun SeamlessCoverImage(
   uri: String?,
   sizePx: Int,
-  modifier: Modifier,
+  modifier: Modifier = Modifier,
   contentScale: ContentScale = ContentScale.Crop,
   error: Painter? = null,
   contentDescription: String? = null,

@@ -12,8 +12,16 @@ class WebDavArtworkMissingTest {
   private val song = WebDavResource(url.toString(), "song.mp3", false, 100L, 1L)
   private val picture = WebDavResource("https://nas.example/music/song.jpg", "song.jpg", false, 100L, 1L)
 
-  private fun missing(header: ByteArray?, files: List<WebDavResource>? = listOf(song)): Boolean =
-    TrackSidecars(mp3Header = header).confirmArtworkMissing(url, files, files?.let { TrackSidecarIndex(it) { file -> file.name } }).artworkMissing
+  private fun missing(
+    header: ByteArray?,
+    files: List<WebDavResource>? = listOf(song),
+  ): Boolean = TrackSidecars(mp3Header = header).confirmArtworkMissing(
+    url,
+    files,
+    files?.let {
+      TrackSidecarIndex(it) { file -> file.name }
+    },
+  ).artworkMissing
 
   @Test
   fun `only complete tags and a successful listing can remove artwork`() {

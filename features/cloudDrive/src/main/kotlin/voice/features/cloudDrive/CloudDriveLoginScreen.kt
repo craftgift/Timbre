@@ -114,7 +114,10 @@ fun CloudDriveLoginScreen(
 }
 
 // Baidu centers a fixed-width desktop dialog including the illustration beside the form.
-internal fun baiduLoginScale(widthPx: Int, density: Float): Int {
+internal fun baiduLoginScale(
+  widthPx: Int,
+  density: Float,
+): Int {
   val dialogWidthCssPx = 760
   return (100 * minOf(widthPx.toFloat() / dialogWidthCssPx, density)).toInt().coerceAtLeast(1)
 }

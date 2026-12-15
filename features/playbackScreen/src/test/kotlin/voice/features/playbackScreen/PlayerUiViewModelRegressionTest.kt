@@ -9,13 +9,13 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Test
 import voice.core.common.DispatcherProvider
 import voice.core.data.Book
@@ -35,8 +35,8 @@ import voice.core.online.OnlinePlaybackCatalog
 import voice.core.online.OnlineUri
 import voice.core.playback.CurrentBookResolver
 import voice.core.playback.LivePlaybackState
-import voice.core.playback.PlayerController
 import voice.core.playback.PlaybackMode
+import voice.core.playback.PlayerController
 import voice.core.playback.playstate.PlayStateManager
 import voice.core.sleeptimer.SleepTimer
 import voice.core.sleeptimer.SleepTimerState
@@ -83,12 +83,23 @@ class PlayerUiViewModelRegressionTest {
       val cached = byteArrayOf(1, 2)
       var cleared = false
       val reader = object : TrackSidecarReader {
-        override suspend fun cachedCover(bookId: BookId, chapterId: ChapterId) = cached
-        override suspend fun read(bookId: BookId, chapterId: ChapterId): TrackSidecars {
+        override suspend fun cachedCover(
+          bookId: BookId,
+          chapterId: ChapterId,
+        ) = cached
+        override suspend fun read(
+          bookId: BookId,
+          chapterId: ChapterId,
+        ): TrackSidecars {
           if (!missing) error("offline")
           return TrackSidecars(artworkMissing = true)
         }
-        override suspend fun clearCachedCover(bookId: BookId, chapterId: ChapterId) { cleared = true }
+        override suspend fun clearCachedCover(
+          bookId: BookId,
+          chapterId: ChapterId,
+        ) {
+          cleared = true
+        }
       }
       val fixture = fixture(online = false, reader = reader)
       val states = backgroundScope.launchMolecule(RecompositionMode.Immediate) { fixture.viewModel.viewState() }
@@ -105,10 +116,13 @@ class PlayerUiViewModelRegressionTest {
   @Test
   fun `webdav entry ignores previous song until selection then allows normal skips`() = runTest {
     val requested = mutableListOf<ChapterId>()
-    val fixture = fixture(online = false, reader = TrackSidecarReader { _, id ->
-      requested.add(id)
-      TrackSidecars()
-    })
+    val fixture = fixture(
+      online = false,
+      reader = TrackSidecarReader { _, id ->
+        requested.add(id)
+        TrackSidecars()
+      },
+    )
     val selected = ChapterId("https://nas.example/music/selected.mp3")
     val states = backgroundScope.launchMolecule(RecompositionMode.Immediate) { fixture.viewModel.viewState(selected) }
     states.test {
@@ -130,8 +144,14 @@ class PlayerUiViewModelRegressionTest {
   fun `identical refreshed artwork keeps the cached image request`() = runTest {
     val cached = byteArrayOf(8, 9, 10)
     val reader = object : TrackSidecarReader {
-      override suspend fun cachedCover(bookId: BookId, chapterId: ChapterId) = cached
-      override suspend fun read(bookId: BookId, chapterId: ChapterId) = TrackSidecars(cover = cached.copyOf())
+      override suspend fun cachedCover(
+        bookId: BookId,
+        chapterId: ChapterId,
+      ) = cached
+      override suspend fun read(
+        bookId: BookId,
+        chapterId: ChapterId,
+      ) = TrackSidecars(cover = cached.copyOf())
     }
     val fixture = fixture(online = false, reader = reader)
     val states = backgroundScope.launchMolecule(RecompositionMode.Immediate) { fixture.viewModel.viewState() }
@@ -177,9 +197,15 @@ class PlayerUiViewModelRegressionTest {
     val cached = byteArrayOf(8, 9, 10)
     val refreshed = byteArrayOf(11, 12, 13)
     val reader = object : TrackSidecarReader {
-      override suspend fun cachedCover(bookId: BookId, chapterId: voice.core.data.ChapterId): ByteArray? = cached
+      override suspend fun cachedCover(
+        bookId: BookId,
+        chapterId: voice.core.data.ChapterId,
+      ): ByteArray? = cached
 
-      override suspend fun read(bookId: BookId, chapterId: voice.core.data.ChapterId): TrackSidecars = refresh.await()
+      override suspend fun read(
+        bookId: BookId,
+        chapterId: voice.core.data.ChapterId,
+      ): TrackSidecars = refresh.await()
     }
     val fixture = fixture(online = false, reader = reader)
     val states = backgroundScope.launchMolecule(RecompositionMode.Immediate) { fixture.viewModel.viewState() }
@@ -207,13 +233,16 @@ class PlayerUiViewModelRegressionTest {
   fun `late artwork cannot replace the new track and missing artwork finishes loading`() = runTest {
     val delayed = CompletableDeferred<TrackSidecars>()
     val latest = byteArrayOf(2)
-    val fixture = fixture(online = false, reader = TrackSidecarReader { _, id ->
-      when (id.value.substringAfterLast('/')) {
-        "one.wav" -> withContext(NonCancellable) { delayed.await() }
-        "two.wav" -> TrackSidecars(cover = latest)
-        else -> TrackSidecars()
-      }
-    })
+    val fixture = fixture(
+      online = false,
+      reader = TrackSidecarReader { _, id ->
+        when (id.value.substringAfterLast('/')) {
+          "one.wav" -> withContext(NonCancellable) { delayed.await() }
+          "two.wav" -> TrackSidecars(cover = latest)
+          else -> TrackSidecars()
+        }
+      },
+    )
     fun select(file: String) {
       val chapter = fixture.book.currentChapter.copy(id = ChapterId("file:///pui-regression/$file"))
       fixture.books.value = Book(fixture.book.content.copy(currentChapter = chapter.id, chapters = listOf(chapter.id)), listOf(chapter))

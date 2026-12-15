@@ -1,44 +1,44 @@
 package voice.features.playbackScreen.view
 
-import androidx.compose.foundation.background
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.draw.alpha
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import android.graphics.drawable.BitmapDrawable
-import androidx.compose.ui.graphics.asImageBitmap
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.security.MessageDigest
 import voice.core.data.BookId
 import voice.core.ui.CoverBitmapPool
 import voice.core.ui.PLAYER_COVER_DECODE_PX
 import voice.core.ui.coverPlaceholder
 import voice.core.ui.sharedCoverElementModifier
+import java.security.MessageDigest
 import voice.core.strings.R as StringsR
 
 @Composable
@@ -140,15 +140,25 @@ internal fun Cover(
 }
 
 @Composable
-private fun WebDavCover(artworkKey: String, bookId: BookId, cover: Any?, fallback: Any?, loading: Boolean) {
+private fun WebDavCover(
+  artworkKey: String,
+  bookId: BookId,
+  cover: Any?,
+  fallback: Any?,
+  loading: Boolean,
+) {
   val context = LocalContext.current
   var bitmap by remember(artworkKey) { mutableStateOf(CoverBitmapPool.get(artworkKey, PLAYER_COVER_DECODE_PX)) }
   var missing by remember(artworkKey, cover, loading) { mutableStateOf(false) }
   LaunchedEffect(artworkKey, cover, loading, fallback) {
     if (loading) return@LaunchedEffect
-    val fingerprint = if (cover is ByteArray) withContext(Dispatchers.Default) {
-      MessageDigest.getInstance("SHA-256").digest(cover).toHexString()
-    } else null
+    val fingerprint = if (cover is ByteArray) {
+      withContext(Dispatchers.Default) {
+        MessageDigest.getInstance("SHA-256").digest(cover).toHexString()
+      }
+    } else {
+      null
+    }
     if (fingerprint != null) {
       CoverBitmapPool.getMatching(artworkKey, PLAYER_COVER_DECODE_PX, fingerprint)?.let {
         bitmap = it

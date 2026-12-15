@@ -16,8 +16,8 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -308,7 +308,10 @@ class VoicePlayerTest {
     assertOnlineNext(playing = false, bluetooth = true)
   }
 
-  private suspend fun TestScope.assertOnlineNext(playing: Boolean, bluetooth: Boolean = false) {
+  private suspend fun TestScope.assertOnlineNext(
+    playing: Boolean,
+    bluetooth: Boolean = false,
+  ) {
     val first = chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))
     val second = chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))
     setMediaItems(listOf(first))

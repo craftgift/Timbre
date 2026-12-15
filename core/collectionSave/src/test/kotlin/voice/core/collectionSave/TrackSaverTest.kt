@@ -19,9 +19,9 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import voice.core.data.folders.LocalSaveService
 import voice.core.data.BookId
 import voice.core.data.ChapterId
+import voice.core.data.folders.LocalSaveService
 import voice.core.online.ExportedTrack
 import voice.core.online.OnlineTrack
 import voice.core.online.OnlineTrackExporter
@@ -125,8 +125,10 @@ class TrackSaverTest {
   @Test
   fun webDavCaptureUsesTheCurrentChapterAndPreservesOriginalAudioBytes() = runBlocking {
     coEvery { exporter.capture(any(), any()) } returns null
-    coEvery { webDavExporter.capture(BookId("https://source.example/music"), ChapterId("https://source.example/music/Song.mp3")) } returns remote
-    val captured = checkNotNull(saverWithWebDav.capture(BookId("https://source.example/music"), ChapterId("https://source.example/music/Song.mp3")))
+    coEvery { webDavExporter.capture(BookId("https://source.example/music"), ChapterId("https://source.example/music/Song.mp3")) } returns
+      remote
+    val captured =
+      checkNotNull(saverWithWebDav.capture(BookId("https://source.example/music"), ChapterId("https://source.example/music/Song.mp3")))
     assertEquals("webdav:source:chapter", captured.key)
     val original = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 4, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, -1, -5, -112, 0)
     coEvery { webDavExporter.prepare(remote, any()) } answers {

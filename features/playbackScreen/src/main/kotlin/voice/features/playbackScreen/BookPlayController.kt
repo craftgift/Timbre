@@ -9,19 +9,20 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.navigation3.runtime.NavEntry
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.IntoSet
 import dev.zacsweers.metro.Provides
+import kotlinx.coroutines.withTimeoutOrNull
 import voice.core.common.rootGraphAs
 import voice.core.data.BookId
 import voice.core.data.ChapterId
@@ -35,12 +36,15 @@ import voice.navigation.Destination
 import voice.navigation.NavEntryProvider
 import voice.core.strings.R as StringsR
 
-internal fun BookId.supportsSaveAction(): Boolean =
-  OnlineUri.parseBookUri(value)?.source?.startsWith("jdr:") == true ||
-    value.startsWith("http://", ignoreCase = true) || value.startsWith("https://", ignoreCase = true)
+internal fun BookId.supportsSaveAction(): Boolean = OnlineUri.parseBookUri(value)?.source?.startsWith("jdr:") == true ||
+  value.startsWith("http://", ignoreCase = true) || value.startsWith("https://", ignoreCase = true)
 
 @Composable
-fun BookPlayScreen(bookId: BookId, initialChapter: ChapterId? = null, preparation: kotlinx.coroutines.Deferred<Boolean>? = null) {
+fun BookPlayScreen(
+  bookId: BookId,
+  initialChapter: ChapterId? = null,
+  preparation: kotlinx.coroutines.Deferred<Boolean>? = null,
+) {
   val viewModel = retain(bookId.value) {
     rootGraphAs<BookPlayGraph>()
       .bookPlayViewModelFactory
@@ -49,6 +53,7 @@ fun BookPlayScreen(bookId: BookId, initialChapter: ChapterId? = null, preparatio
   val snackbarHostState = remember { SnackbarHostState() }
   var requestedFrom by remember(bookId) { mutableStateOf<PlaybackMode?>(null) }
   val context = androidx.compose.ui.platform.LocalContext.current
+  val resources = LocalResources.current
   val dialogState = viewModel.dialogState.value
   val viewState = viewModel.viewState(initialChapter, preparation)
   val saveAction = rememberSaveAction(bookId, viewState?.seekTarget, snackbarHostState)
@@ -113,7 +118,7 @@ fun BookPlayScreen(bookId: BookId, initialChapter: ChapterId? = null, preparatio
       PlaybackMode.Shuffle -> StringsR.string.playback_mode_changed_shuffle
       PlaybackMode.RepeatAll -> StringsR.string.playback_mode_changed_repeat_all
     }
-    val _ = withTimeoutOrNull(1800L) { snackbarHostState.showSnackbar(SaveNotice(context.getString(message), true)) }
+    val _ = withTimeoutOrNull(1800L) { snackbarHostState.showSnackbar(SaveNotice(resources.getString(message), true)) }
   }
   BookPlayView(
     viewState,

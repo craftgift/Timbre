@@ -7,6 +7,10 @@ import java.io.File
 public interface LocalSaveService {
   public suspend fun select(uri: Uri): String
   public suspend fun check(uri: Uri)
-  public suspend fun write(uri: Uri, file: File, mime: String)
+  public suspend fun write(
+    uri: Uri,
+    file: File,
+    mime: String,
+  )
   public suspend fun release(uri: Uri)
 }
