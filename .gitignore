@@ -36,3 +36,11 @@ testResults
 /*.json
 !/update.json
 !/renovate.json
+
+# local session/agent artifacts
+/.review-tmp/
+/.device-validation/
+/.trae-history-*/
+/.workbuddy/
+/project_memory.md
+/push_err.txt

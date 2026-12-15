@@ -25,6 +25,8 @@
     <item quantity="other">移除 %d 项</item>
   </plurals>
   <string name="shelf_cloud_subtitle">网盘目录</string>
+  <string name="shelf_removal_report">已移除 %1$d 项，%2$d 项移除失败，请重试。</string>
+  <string name="shelf_removal_cover_error">已移除 %1$d 项，%2$d 项移除失败，旧封面清理失败。</string>
   <string name="shelf_cloud_edit_cover">更改封面</string>
   <string name="shelf_cloud_name_readonly">名称来自网盘，无法在此修改。</string>
   <string name="shelf_cloud_unsupported_organize">网盘目录不支持此操作</string>

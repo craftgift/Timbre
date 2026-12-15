@@ -7,21 +7,27 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.datastore.core.DataStore
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import voice.core.data.TrackSidecarReader
 import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
 import voice.core.data.Book
 import voice.core.data.BookId
+import voice.core.data.ChapterId
 import voice.core.data.KioskModeDemoData
 import voice.core.data.PlaybackPosition
 import voice.core.data.durationMs
@@ -36,6 +42,7 @@ import voice.core.featureflag.FeatureFlag
 import voice.core.featureflag.KioskModeFeatureFlagQualifier
 import voice.core.logging.api.Logger
 import voice.core.online.OnlinePlaybackCatalog
+import voice.core.online.OnlineSubtitleCue
 import voice.core.playback.CurrentBookResolver
 import voice.core.playback.PlayerController
 import voice.core.playback.misc.Decibel
@@ -47,6 +54,8 @@ import voice.core.sleeptimer.SleepTimerMode
 import voice.core.sleeptimer.SleepTimerMode.TimedWithDuration
 import voice.core.sleeptimer.SleepTimerState
 import voice.core.ui.UNKNOWN_TIME_LABEL
+import voice.core.ui.CoverBitmapPool
+import voice.core.ui.trackArtworkCoverKey
 import voice.core.ui.formatTime
 import voice.features.playbackScreen.batteryOptimization.BatteryOptimization
 import voice.features.sleepTimer.SleepTimerViewState
@@ -72,7 +81,8 @@ class BookPlayViewModel(
   private val bookmarkRepository: BookmarkRepo,
   private val volumeGainFormatter: VolumeGainFormatter,
   private val batteryOptimization: BatteryOptimization,
-  dispatcherProvider: DispatcherProvider,
+  private val dispatcherProvider: DispatcherProvider,
+  private val sidecarReader: TrackSidecarReader,
   @SleepTimerPreferenceStore
   private val sleepTimerPreferenceStore: DataStore<SleepTimerPreference>,
   @ExperimentalPlaybackPersistenceQualifier
@@ -114,7 +124,7 @@ class BookPlayViewModel(
   }
 
   @Composable
-  fun viewState(): BookPlayViewState? {
+  fun viewState(initialChapter: ChapterId? = null, preparation: kotlinx.coroutines.Deferred<Boolean>? = null): BookPlayViewState? {
     val kioskMode = remember { kioskModeFeatureFlag.get() }
     if (kioskMode) return kioskModeViewState()
 
@@ -122,6 +132,18 @@ class BookPlayViewModel(
       return onlineViewState()
     }
 
+    var selected by rememberSaveable(bookId, initialChapter) { mutableStateOf(initialChapter == null) }
+    if (initialChapter != null) {
+      LaunchedEffect(initialChapter, preparation) {
+        // Only bound propagation after seekTo. Large folders can take arbitrarily long to prepare.
+        if (preparation?.await() == false) {
+          navigator.goBack()
+        } else if (!selected) {
+          delay(10.seconds)
+          if (!selected) navigator.goBack()
+        }
+      }
+    }
     val persistedBook = remember(bookId) {
       bookRepository.flow(bookId).filterNotNull()
     }.collectAsState(initial = null).value ?: return null
@@ -153,6 +175,11 @@ class BookPlayViewModel(
     }
     val playbackRequested = managerPlayState == PlayStateManager.PlayState.Playing
 
+    // WebDAV navigates before playlist assembly. Room can still emit the previous song.
+    if (initialChapter != null && !selected) {
+      if (book.currentChapter.id != initialChapter) return null
+      LaunchedEffect(initialChapter) { selected = true }
+    }
     return bookPlayViewState(
       book = book,
       playbackRequested = playbackRequested,
@@ -172,13 +199,16 @@ class BookPlayViewModel(
       .collectAsState().value
     // a settings toggle (skip silence, speed, gain, ...) re-fetches the book,
     // otherwise the synthesized copy stays stale until the next app start and
-    // the toggle never appears to take effect
+    // the toggle never appears to take effect. Chapter-window slides are their
+    // own version so paging does not have to masquerade as a settings change.
     val settingsVersion = remember { onlinePlaybackCatalog.settingsVersion }
+      .collectAsState().value
+    val chapterWindowsVersion = remember { onlinePlaybackCatalog.chapterWindowsVersion }
       .collectAsState().value
     // keep showing the previous book while the refetch runs: resetting to null
     // would tear the whole screen (and any open menu) down for one frame
     var baseBook by remember(bookId) { mutableStateOf<Book?>(null) }
-    LaunchedEffect(bookId, durationsVersion, settingsVersion) {
+    LaunchedEffect(bookId, durationsVersion, settingsVersion, chapterWindowsVersion) {
       // the book may need a moment when it comes from the search stash; the
       // measured durations arrive right after the first stream open, so the
       // book is refetched on every durationsVersion bump and the total times
@@ -220,8 +250,18 @@ class BookPlayViewModel(
     // the synthesized online book carries no local cover file; the remote
     // cover url from the shelf or search stash is shown instead
     var onlineCover by remember(bookId) { mutableStateOf<String?>(null) }
+    var resolvingCover by remember(bookId) { mutableStateOf(true) }
+    var paged by remember(bookId) { mutableStateOf(false) }
     LaunchedEffect(bookId) {
-      onlineCover = onlinePlaybackCatalog.onlineCover(bookId)
+      paged = onlinePlaybackCatalog.supportsChapterPaging(bookId)
+      try {
+        onlineCover = onlinePlaybackCatalog.onlineCover(bookId)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        onlineCover = null
+      }
+      resolvingCover = false
     }
 
     return bookPlayViewState(
@@ -229,6 +269,8 @@ class BookPlayViewModel(
       playbackRequested = playbackRequested,
       loading = loading,
       coverOverride = onlineCover,
+      resolvingCover = resolvingCover,
+      paged = paged,
       isLive = livePlaybackState?.isLive == true,
     )
   }
@@ -260,9 +302,13 @@ class BookPlayViewModel(
     playbackRequested: Boolean,
     loading: Boolean = false,
     coverOverride: String? = null,
+    resolvingCover: Boolean = false,
     livePosition: PlaybackPosition? = null,
     isLive: Boolean = false,
+    paged: Boolean = false,
   ): BookPlayViewState {
+    val playbackMode = remember { player.playbackModeFlow() }
+      .collectAsState(voice.core.playback.PlaybackMode.Sequential).value
     // the live position wins while it still belongs to the chapter the book
     // holds: the book only catches up when a position is persisted, the
     // position flow already carries every tick
@@ -279,6 +325,76 @@ class BookPlayViewModel(
     }
 
     val sleepTime = remember { sleepTimer.state }.collectAsState().value
+    val currentChapterId = book.currentChapter.id
+    val online = onlinePlaybackCatalog.isOnlineBookId(bookId)
+    var track by remember(bookId) { mutableStateOf<TrackDisplay?>(null) }
+    var trackChapterId by remember(bookId) { mutableStateOf<ChapterId?>(null) }
+    var cachedArtwork by remember(bookId, currentChapterId) { mutableStateOf<ByteArray?>(null) }
+    var chapterCoverUrl by remember(bookId) { mutableStateOf<String?>(null) }
+    var subtitlesAvailable by remember(bookId) { mutableStateOf(false) }
+    var subtitles by remember(bookId) { mutableStateOf<List<OnlineSubtitleCue>>(emptyList()) }
+    var subtitlesLoading by remember(bookId) { mutableStateOf(false) }
+    if (!online) {
+      LaunchedEffect(bookId, currentChapterId) {
+        val cachedCover = try {
+          withContext(dispatcherProvider.io) { sidecarReader.cachedCover(bookId, currentChapterId) }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          null
+        }
+        ensureActive()
+        cachedArtwork = cachedCover
+        var missing = false
+        val display = try {
+          withContext(dispatcherProvider.io) {
+            val sidecars = sidecarReader.read(bookId, currentChapterId)
+            val fresh = sidecars.display()
+            missing = sidecars.artworkMissing && fresh.cover == null
+            if (cachedCover != null && cachedCover.contentEquals(fresh.cover)) fresh.copy(cover = cachedCover) else fresh
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          TrackDisplay()
+        }
+        ensureActive()
+        if (missing) {
+          cachedArtwork = null
+          CoverBitmapPool.remove(trackArtworkCoverKey(bookId, currentChapterId))
+          val _ = voice.core.data.optionalTrackData {
+            withContext(dispatcherProvider.io) { sidecarReader.clearCachedCover(bookId, currentChapterId) }
+          }
+          ensureActive()
+        }
+        track = display
+        trackChapterId = currentChapterId
+        if (display.cues.isNotEmpty()) subtitlesAvailable = true
+        display.cover?.takeUnless { it === cachedCover }?.let { cover ->
+          try {
+            withContext(dispatcherProvider.io) { sidecarReader.cacheCover(bookId, currentChapterId, cover) }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            // 缓存封面失败不影响本次展示
+          }
+        }
+      }
+    } else {
+      LaunchedEffect(bookId) {
+        subtitlesAvailable = onlinePlaybackCatalog.subtitlesSupported(bookId)
+      }
+      LaunchedEffect(bookId, currentChapterId) {
+        chapterCoverUrl = onlinePlaybackCatalog.chapterCover(bookId, currentChapterId)
+      }
+    }
+    if (online && subtitlesAvailable) {
+      LaunchedEffect(bookId, currentChapterId) {
+        subtitlesLoading = true
+        subtitles = onlinePlaybackCatalog.subtitles(bookId, currentChapterId)
+        subtitlesLoading = false
+      }
+    }
     // This runs on every position tick (2.5 Hz) during composition. Summing
     // every mark of every chapter was O(chapters) per tick, which stutters on
     // books with thousands of chapters; two marks already settle the answer.
@@ -287,13 +403,15 @@ class BookPlayViewModel(
       markCount += chapter.chapterMarks.size
       if (markCount > 1) break
     }
-    val hasMoreThanOneChapter = markCount > 1
+    // A single loaded item may still have a successor supplied on demand.
+    val showChapterNavigation = markCount > 1 || paged
+    val currentTrack = track?.takeIf { trackChapterId == currentChapterId }
     return BookPlayViewState(
       sleepTimerState = sleepTime.toViewState(),
       playing = playbackRequested,
       title = book.content.name,
-      showPreviousNextButtons = hasMoreThanOneChapter,
-      chapterName = currentMark.name.takeIf { hasMoreThanOneChapter },
+      showPreviousNextButtons = showChapterNavigation,
+      chapterName = currentMark.name.takeIf { showChapterNavigation },
       // 直播章节没有可信时长（源给 0，且我们不再把窗口长度写回去）：
       // ViewState 要求 duration 为正，这里给一个占位值，直播态不显示进度条
       duration = if (isLive) {
@@ -304,9 +422,26 @@ class BookPlayViewModel(
       playedTime = positionInCurrentMark.milliseconds,
       seekTarget = PlaybackSeekTarget(book.id, book.currentChapter.id, currentMark.startMs),
       cover = coverOverride ?: book.content.coverUrl,
+      trackArtwork = if (trackChapterId == currentChapterId) {
+        track?.cover ?: cachedArtwork
+      } else {
+        cachedArtwork ?: track?.cover
+      },
+      // A cached cover is renderable while the sidecar refresh is in flight.
+      trackArtworkLoading = if (online) {
+        resolvingCover
+      } else {
+        trackChapterId != currentChapterId && cachedArtwork == null
+      },
+      chapterCoverUrl = chapterCoverUrl,
       skipSilence = book.content.skipSilence,
       loading = loading,
+      playbackMode = playbackMode,
       isLive = isLive,
+      subtitlesAvailable = subtitlesAvailable,
+      subtitles = if (online) subtitles else currentTrack?.cues.orEmpty(),
+      subtitlesLoading = if (online) subtitlesLoading else subtitlesAvailable && currentTrack == null,
+      chapterPositionMs = positionInChapter,
     )
   }
 
@@ -413,6 +548,10 @@ class BookPlayViewModel(
     player.next()
   }
 
+  fun cyclePlaybackMode() {
+    player.cyclePlaybackMode()
+  }
+
   fun previous() {
     player.previous()
   }
@@ -462,6 +601,7 @@ class BookPlayViewModel(
         }
         chapter.chapterMarks.mapIndexed { markIndex, chapterMark ->
           BookPlayDialogViewState.SelectChapterDialog.ItemViewState(
+            target = PlaybackSeekTarget(book.id, chapter.id, chapterMark.startMs),
             number = firstMarkNumber + markIndex,
             name = chapterMark.name ?: "",
             active = chapterMark == book.currentMark && chapter == book.currentChapter,
@@ -483,24 +623,15 @@ class BookPlayViewModel(
     }
   }
 
-  fun onChapterClick(number: Int) {
+  fun onChapterClick(target: PlaybackSeekTarget) {
     scope.launch {
       val book = currentBook() ?: return@launch
-      var currentIndex = -1
-      book.chapters.forEach { chapter ->
-        chapter.chapterMarks.forEach { mark ->
-          currentIndex++
-          if (currentIndex == number - 1) {
-            player.setPosition(
-              book = book,
-              chapterId = chapter.id,
-              positionInChapterMs = mark.startMs,
-            )
-            dialogState.value = null
-            return@launch
-          }
-        }
+      if (book.id != target.bookId) return@launch
+      val chapter = book.chapters.firstOrNull { it.id == target.chapterId }
+      if (chapter != null && chapter.chapterMarks.any { it.startMs == target.markStartMs }) {
+        player.setPosition(book = book, chapterId = chapter.id, positionInChapterMs = target.markStartMs)
       }
+      dialogState.value = null
     }
   }
 

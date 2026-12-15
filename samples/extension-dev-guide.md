@@ -8,8 +8,7 @@
 - **示例源 C**：B站有声（Cookie 风控预热 + Wbi 签名 + 防盗链 Referer 头）——  
   **完整可运行的源**在 [abts-bili/](abts-bili/) 目录，遇到 Web API 类站点直接抄它
 
-配套文件：空白模板 [\_template.js](_template.js)、最小示例包 [demo-source/](demo-source/)。  
-模块与管线的设计规范见 [../docs/plans/extension-sources.md](../docs/plans/extension-sources.md)。
+从[空白模板](_template.js)或[最小示例包](demo-source/)开始，使用前请替换示例地址。需要离线测试分页时可用[通用分页示例](paged-source/)。
 
 ---
 
@@ -29,9 +28,22 @@
 
 | 阶段       | 必填                                    | 可选                                          | 透传的自定义字段               |
 | -------- | ------------------------------------- | ------------------------------------------- | ---------------------- |
-| search   | `id`、`bookTitle`                      | `bookImage`、`bookAnchor`、`bookDesc`、`count` | 放进返回对象即可，自动带给 chapters |
-| chapters | `chapter_id`、`title`                  | `order`、`duration`                          | 自动带给 audio             |
+| search   | `id`、`bookTitle`                      | `bookImage`、`bookAnchor`、`bookDesc`、`count` | 缓存命中时传给 chapters |
+| chapters | `chapter_id`、`title`                  | `order`、`duration`、`artist`、`cover` | 缓存命中时传给 audio 和 subtitles |
 | audio    | 返回 `http(s)://...` 字符串（或 `{url:...}` 或 `{url:..., headers:{...}}`） | `headers`（拉流时要带的请求头，见下） |                        |
+| subtitles（可选） | `start`、`text`                   | `end`（缺省时用下一条的 start 补齐，最后一条默认 4 秒） | —                      |
+
+搜索结果用 `bookImage` 和 `bookAnchor` 表示整本书或歌单的封面与作者。每章可用 `artist` 指定演播者或歌手，用 `cover` 指定单曲封面。`duration` 单位为秒。以下条目既适用于完整数组，也适用于分页的 `items`。
+
+```json
+{"chapter_id":"song-42","title":"夏夜","artist":"小林","cover":"https://example.com/42.jpg","order":3,"duration":235}
+```
+
+建议使用表中的标准字段。宿主也识别以下别名。
+
+- 搜索 `bookTitle` 可写 `title`，`bookAnchor` 可写 `author` 或 `teller`，`bookImage` 可写 `cover`，`bookDesc` 可写 `intro` 或 `description`，`count` 可写 `trackCount` 或 `total`。
+- 章节 `chapter_id` 可写 `id` 或 `trackId`，`title` 可写 `name`，`order` 可写 `index` 或 `episode_num`，`duration` 可写 `durationSeconds`，`artist` 可写 `anchor`。
+- 音频对象的 `url` 可写 `audio_url`、`playUrl` 或 `play_url`。
 
 **audio 的三种返回形态**（按需选用，完全向后兼容）：
 
@@ -49,15 +61,18 @@ return {                                                          // ③ 防盗�
 带上——**头只作用于该源该章的拉流请求，不会影响其他源**。头名/值会做 CRLF 注入过滤，  
 非法头被静默丢弃。需要 UA/Cookie 的站点写法相同：`headers: { Referer: '...', 'User-Agent': '...', Cookie: '...' }`。
 
-透传规则：search 结果的自定义字段会合并进 chapters 的 `params`；chapters 的自定义字段  
-会合并进 audio 的 `params`。Python 版里"搜索结果塞自定义字段、章节/音频再取出来"的  
-写法可以原样照搬。
+**透传与重启恢复**
+
+- 宿主只合并顶层 JSON 基本值（字符串、数字、布尔值和 `null`），跳过对象和数组。宿主基础参数优先，分页时还会移除搜索结果中的 `cursor`。
+- 搜索与章节的附加字段分别保存在进程内缓存中。章节缓存按最近使用顺序保留 200 条，长列表可能很快淘汰前面的记录，重启后缓存也会丢失。请用稳定的 `bookId` 和 `chapterId` 设计回退路径。若业务 ID 不同，应根据稳定 ID 重新查询映射。
+- 调用 `audio` 时，若缓存的章节字段中没有 `order` 且宿主有正数集号，宿主会补上该值。不要假设 `order` 一定存在，`subtitles` 也没有此补值保证。
 
 **下一阶段拿到的 params**：
 
 - `search`：`{ keyword, page, limit }`
-- `chapters`：`{ bookId, page, size, ...search 自定义字段 }`
-- `audio`：`{ bookId, chapterId, ...chapters 自定义字段 }`
+- `chapters`：`{ bookId, page, size, cursor?, ...search 自定义字段 }`
+- `audio`：`{ bookId, chapterId, order?, ...chapters 自定义字段 }`
+- `subtitles`：`{ bookId, chapterId, ...chapters 自定义字段 }`
 
 ---
 
@@ -130,10 +145,17 @@ async search(params) {
 同构：请求书籍的章节列表，解析后返回 `chapter_id / title / order`，并把后续需要的  
 自定义字段（如原始章节号）塞回去透传给 audio。
 
-**必须一次返回完整列表**：App 只调用一次 `chapters`，不会为章节翻第二页。
+**分页模式**需要在对应源的 `capabilities` 中加入 `chapterPaging`。同级的 `chapterPagingOptions` 可配置 `pageSize`（整数 1–100，默认 30）和 `prefetchDistance`（整数 0–100，默认 5）。`1/0` 表示每批一首，播完或手动下一集时续取。
+
+- 首批 `page=1`，不带 `cursor`。后续请求传回上一批的 `nextCursor`。返回对象 `{items, nextCursor, isStream}`，其中 `items` 必须是数组且长度不超过本次 `size`。
+- `nextCursor` 用字符串，缺省、空白或 `null` 表示结束。请求失败应抛错以便重试。`isStream` 为布尔值，默认 `false`。无限推荐流可设为 `true`，其中的点播歌曲仍填写真实时长。
+- 播放窗口最多保留 120 章，游标在进程重启后丢失。为便于从首批重建，有限列表应使用稳定 ID 和全局递增的 `order`。详见[通用章节分页](chapter-paging.md)与[分页模板](paged-source/)。
+
+**完整列表模式**适用于未声明 `chapterPaging` 的源。宿主传 `page=1, size=0`，脚本一次返回完整数组，App 不会自动翻页。
 
 - `params.size = 0` 表示"不限"，不要写成 `parseInt(params.size, 10) || 30` 把 0 当默认值；
-- 源站是分页接口时，在脚本内部循环拉完所有页再返回（写法见 `samples` 里 `l.js` 的 `chapters`）；
+- 源站是分页接口时，在脚本内部循环拉完所有页再返回。
+- 分页接口有限流时，循环里用 `await sleep(...)` 降速、空页先重试再判定到底（写法见「三·十」）；
 - 单页失败不要整本抛错：返回已拿到的章节，`log()` 出失败页码，让用户至少能听前面的；
 - 同一 `chapter_id` 只返回一次，`order` 从 1 连续递增（缺号会让播放顺序错乱）。
 - 直播章节（电台 / 电视直播）`duration` 填 `0`：App 会按直播处理——不显示进度条、
@@ -501,6 +523,258 @@ async audio(params) {
 
 ---
 
+## 三·八、登录（账号态与 Cookie 共享）
+
+付费章节、会员内容、需要账号的搜索接口，都要先把用户的登录态拿进来。
+做法是在 `registerSource` 里声明三个字段 + 实现一个 `checkLogin()`，**`.jdr` 格式不用改**，
+manifest 里给源加上 `"login"` 能力即可（不写 `login` 也能用，只是插件页不显示登录按钮）。
+
+### 1. 契约
+
+```js
+registerSource({
+  id: 'mysource',
+
+  loginUrl: 'https://example.com/login',        // 手机版登录页，App 内 WebView 打开
+  loginDesktop: false,                           // 该页面需要桌面 UA 才正常渲染时设 true
+  loginAltUrl: 'https://example.com/login?web',  // 可选：备用页（一般填电脑版）
+
+  async checkLogin() {
+    const resp = await http.get('https://example.com/api/me', { timeoutMs: 15000 });
+    if (resp.status !== 200) throw new Error('还没有登录');
+    const me = JSON.parse(resp.body);
+    if (!me || !me.nickname) throw new Error('还没有登录');
+    return me.nickname;      // 返回字符串 ⇒ 插件页显示「已登录 <昵称>」
+  },
+})
+```
+
+- `checkLogin` 也可以 `return true`（不显示昵称），**抛错即判定未登录**，错误文案会原样显示给用户。
+- 用户点右上角「完成登录」时：宿主先 `CookieManager.flush()`，再把该页面的 Cookie 头交给引擎，
+  由 `checkLogin` 用来请求「当前用户」接口。**密码永远不经过宿主**，宿主只读 Cookie。
+- `loginAltUrl` 存在时，登录页顶部会出现「电脑版 / 手机版」切换，并自动配桌面 UA。
+  用于对抗「打开 App 才给登录」的站点 —— 这类站点的电脑版页面通常还能登。
+  另外宿主会自动隐藏页面上文字含「APP 授权登录 / 打开 APP」的浮层，避免它盖住真正的登录按钮。
+
+### 2. Cookie 自动注入，不用自己拼
+
+登录成功后，该源的 Cookie 会按 **源 id 隔离**存起来（A 源读不到 B 源的），
+之后同一源的所有 `http.get / http.post` **自动带上**，包括：
+
+- 只按域名和路径匹配，不会发给无关站点
+- 服务端 `Set-Cookie` 会写回，所以会话轮换不用管
+- 脚本里显式写了 `Cookie` 头时，**以脚本为准**（不会被罐里的覆盖）
+
+需要手动读 Cookie（比如放到 query 或签名里）时用：
+
+```js
+const cookie = cookies('https://example.com/');   // 同步，返回 'a=1; b=2' 或 ''
+```
+
+### 3. 持久化设置：`getPref` / `setPref`
+
+长时间运行的 token（蜻蜓 FM 这类需要续期的）不要塞进 `cookies`，用设置项存：
+
+```js
+const saved = getPref('token');            // 同步，未设置返回 null
+if (!saved) {
+  const token = await loginByApi();
+  setPref('token', token);                 // 传 null 删除
+}
+```
+
+三个函数在**旧版宿主上不存在**，脚本要么 `typeof` 判断，要么放在 `checkLogin` 里——
+登录页本身只在声明了 `loginUrl` 的源上出现，不会影响老用户。
+
+```js
+if (typeof cookies === 'function') {
+  const c = cookies(HOST);
+}
+```
+
+### 4. 三个高频坑
+
+| 现象 | 原因 / 处理 |
+|---|---|
+| 网页里明明登录了，`checkLogin` 却报未登录 | 登录页在 `m.example.com`、校验接口在 `www.example.com`。宿主已按可注册域（`example.com`）存 Cookie，若仍失败，确认接口是同一主域；跨主域（如 `example.com` ↔ `example.net`）本来就共享不了 |
+| 播放地址解密失败 `Illegal base64 character 0x5f` | 密文是 **URL-safe base64**（含 `-` / `_`）。宿主已同时支持两种字母表，但如果你自己在外层又 `base64Decode` 了一次，要先把 `-` `_` 换成 `+` `/` |
+| AES 密钥对不上 | 站点给的 key 常是 **hex 串**，要 `aesEcbDecrypt(url, hexToBytes(KEY))`；直接传字符串时宿主会按 UTF-8 文本处理 key，结果完全不同 |
+
+### 5. 付费/会员章节怎么标
+
+章节接口一般会返回 `isFree` / `isAuthorized` / `price` / `displayPrice`，源可以把它们拼进标题：
+
+```js
+const needPay = t.isFree === false && t.isAuthorized === false;
+const price = t.displayPrice ? String(t.displayPrice).replace('/集', '') : '';
+title: (needPay ? `[${price || '付费'}] ` : '') + t.title,
+```
+
+**注意用 `=== false` 而不是 `!t.isFree`**：有的接口对已登录用户返回精简结构，字段直接缺失，
+`!undefined` 为 `true` 会把所有章节误判成免费。另外优先选字段最全的那个接口做主接口。
+
+### 6. 加密原语补充：AES-CBC 与 RSA
+
+`aesEcbEncrypt/Decrypt` 之外，宿主还提供 CBC 与无填充 RSA，够拼出网易云 `weapi` 这类签名：
+
+```js
+const iv = utf8ToBytes('0102030405060708');
+
+// AES-CBC（PKCS#5），第三个参数是 IV
+const cipher = aesCbcEncrypt(utf8ToBytes(JSON.stringify(payload)), utf8ToBytes(key), iv);
+const b64 = base64Encode(cipher);              // 送接口的 params
+const plain = bytesToUtf8(aesCbcDecrypt(cipher, keyBytes, iv));
+
+// RSA 无填充（m^e mod n），modulus / exponent 都用 hex
+const block = rsaEncrypt(utf8ToBytes(reversedSecret), MODULUS_HEX, '010001');
+const encSecKey = bytesToHex(block);           // 长度 = 模数字节数 × 2
+```
+
+`weapi` 的组成就是：`CBC(text, 预设key) → base64 → CBC(上式, 随机16位key) → base64` 作 `params`，
+`RSA(随机key 反转)` 作 `encSecKey`。宿主只给原语，拼装留在脚本里。
+
+> 不过网易云有一条更省事的路：旧版明文接口 `https://music.163.com/api/search/get?type=1009`
+> （电台搜索）、`/api/dj/program/byradio`（节目）、`/api/song/enhance/player/url`（播放地址）
+> 目前仍然可用且**不需要登录、不需要 weapi**，第三方源优先用它。
+
+---
+
+## 三·九、HTML 站点（没有 JSON 接口时）
+
+整站是列表页的站点（PTCMS / CMS 类）没有 API，用 `htmlSelect` 抓。选择器在宿主侧由
+jsoup 执行，脚本只声明「要哪些字段」，DOM 不过 JNI 边界：
+
+```js
+async search(params) {
+  var url = HOST + '/search.php?q=' + encodeURIComponent(params.keyword);
+  var page = await http.get(url, {
+    headers: { 'User-Agent': UA, 'Referer': HOST + '/' },
+    timeoutMs: 15000,
+  });
+  if (page.status !== 200) throw new Error('搜索失败 HTTP ' + page.status);
+
+  return htmlSelect(page.body, {
+    list: '.book-list li',       // 每行一个元素
+    base: url,                    // 相对链接按这个页面地址补全
+    fields: {
+      id: 'a@href',               // 选择器@属性
+      bookTitle: 'h3@text',
+      bookImage: 'img@data-src',  // 懒加载图片常在这里
+      bookAnchor: '.author@text',
+    },
+  });
+}
+```
+
+字段语法（`fields` 的值）：
+
+| 写法 | 含义 |
+|---|---|
+| `"h3@text"` | 在行内找到 `h3`，取文本 |
+| `"a@href"` | 取属性；`href` / `src` / `data-src` / `data-original` / `poster` 会自动补成绝对地址 |
+| `"h3"` | 等价于 `h3@text` |
+| `"@text"` | 取**行元素自身**的文本 |
+| `"@html"` / `"@outerHtml"` / `"@ownText"` | 内联 HTML / 含自身标签 / 仅直接文本 |
+
+`htmlText(html)` 把整页转纯文本（简介、标签这类场景）。
+
+**四个坑：**
+
+1. **匹配 0 条不报错**，返回 `[]`。先 `log(html.slice(0, 300))` 看真实结构，别硬猜选择器。
+2. **懒加载图**：列表页的 `src` 往往是占位图，真实地址在 `data-src` / `data-original`，两个都试。
+3. **相对链接**：一定传 `base`（通常就是当前页 URL），否则拿到的 `/book/1` 播放器用不了。
+4. **结构随站点改版失效**，这是抓取类源的固有成本；选择器写得越宽（用 class 而非 `nth-child`）越耐改。
+
+---
+
+## 三·十、分页限流（`sleep` 与空响应处理）
+
+`chapters` 要在脚本内翻页拉完整本，但不少站点对**连续请求**限流。宿主提供
+`sleep(ms)`：**异步**等待若干毫秒（挂起当前脚本的协程，不阻塞引擎线程），参数会被
+截到 0–5000ms：
+
+```js
+await sleep(3000);   // 等 3 秒再发下一页请求
+```
+
+分页循环的标准写法（以实测过的网易云 `dj/program/byradio` 电台节目接口为原型）：
+
+```js
+var pageSize = 100;                        // 先试出服务端单页上限，写死这个值
+var out = [];
+var emptyRetries = 0;
+for (var page = 0; page < 60; page++) {
+  var resp = await http.get(API + '/list', {
+    params: { limit: pageSize, offset: page * pageSize },
+    timeoutMs: 15000,
+  });
+  var list = resp.status === 200 ? (JSON.parse(resp.body).list || []) : [];
+  if (!list.length) {
+    // 空页有两种可能：真的翻完了，或被限流。先重试再下结论。
+    if (emptyRetries < 3 && page > 0) {    // 第一页就为空是真没数据，不重试
+      emptyRetries++;
+      await sleep(6000);
+      page--;                              // 原地重试同一页
+      continue;
+    }
+    if (!out.length) throw new Error('列表拉取失败（接口限流），请稍后重试');
+    break;                                 // 已有数据：当翻完了，把前面的先给用户
+  }
+  emptyRetries = 0;
+  list.forEach(function (it) {
+    out.push({ chapter_id: String(it.id), title: it.name, order: out.length + 1 });
+  });
+  if (list.length < pageSize) break;       // 短页 = 正常到底
+  await sleep(page % 4 === 3 ? 5000 : 350); // 每几页歇一次，降低触发频控的概率
+}
+return out;
+```
+
+要点：
+
+- **单页 `limit` 有服务端硬上限**：请求超出上限的值（实测某接口 `limit=200/500`
+  均如此），很多接口**不报错、直接返回空 body**——静默失败，不会走你的错误分支。
+  抓包确认真实上限后写死，不要自己往上加。
+- **空响应 ≠ 翻完了**：限流常表现为"连续第 N 次请求返回空 body"，而非 4xx/5xx。
+  上面例子的逻辑：空页 → 最多重试 3 次（每次 `sleep` 几秒）→ 仍空则**已有数据就
+  当翻完**（让用户至少能听前面的）、一条没有才抛错提示稍后再试。
+- **`offset` 通常没有上限**，卡的是频次不是数据量——几千集的长列表可以拉完，前提是
+  循环里主动 `sleep` 降速。换域名、带登录态一般解不了 IP 级频控，不要指望。
+- 只有第一页（`page === 0`）就为空通常是真的没数据，直接返回空或抛错，不要进重试分支。
+
+---
+
+## 三·十一、字幕（subtitles 阶段，可选）
+
+源站能拿到章节文稿/字幕时可以实现这个阶段，播放页就会出现「左滑看字幕」入口；
+不实现则完全不影响源的其他功能。
+
+1. manifest 里给源声明能力：`"capabilities": ["search", "chapters", "audio", "subtitles"]`
+2. 脚本里实现 `subtitles(params)`：
+
+```js
+async subtitles(params) {
+  // params = { bookId, chapterId, ...chapters透传字段 }
+  var resp = await http.get(HOST + '/transcript/' + params.chapterId, { timeoutMs: 15000 });
+  if (resp.status !== 200) throw new Error('字幕获取失败: HTTP ' + resp.status);
+  var data = JSON.parse(resp.body);
+  return (data.cues || []).map(function (cue) {
+    return { start: cue.begin, end: cue.finish, text: cue.line }; // 毫秒
+  });
+}
+```
+
+- 返回 `[{ start, end, text }]`，时间一律**毫秒**、相对本章开头；`end` 可省略
+  （自动用下一条的 `start` 补齐，最后一条缺省按 4 秒显示）。
+- 本章没有字幕就返回 `[]` 或 `null`，界面会显示「本集暂无字幕」，不算错误。
+- 时间轴必须相对本章：源站给的是全专辑绝对时间时，减去本章开始时间再返回。
+- **沙箱里没有 VTT/SRT 解析全局**（宿主的字幕解析器只服务内置在线源，不暴露给脚本）：
+  源站给的是 `.vtt` / `.srt` 文件时，脚本要把时间行自行拆成毫秒再返回。时间行格式为
+  `00:01:23,450 --> 00:01:25,000`（VTT 的毫秒分隔符是 `.`，SRT 是 `,`），用正则逐条
+  匹配时间行、把其后的文本行拼成 `text` 即可。
+
+---
+
 ## 四、打包成 .jdr
 
 一个源包 = 一个目录（**一个包可以装多个接口**，`sources` 数组每项一个）：
@@ -548,27 +822,25 @@ my-source/
 id 规则：
 
 - 包 `id`：小写字母/数字开头，只能含 `a-z 0-9 . _ -`，2–64 位；随意起名，全局唯一。  
-  同一包 id 再次导入 = **更新**（version 必须更高，保留各源启用开关）。
+  同一包 id 用于更新，发布新版时请递增 `version`。
 - 源 `id`（`sources[].id`）：**全局唯一**，即路由键 `jdr:<源id>`；必须与脚本里  
   `registerSource({ id })` 完全一致。同一源 id 不能同时存在于两个已导入的包。
 
-打包三选一：
+- 源 `id` 长 1–64 位，以小写字母或数字开头，只能含 `a-z 0-9 _ -`。`sources` 至少一项。可声明的能力为 `search`、`chapters`、`audio`、`login`、`subtitles`、`chapterPaging`。旧宿主可能拒绝未知能力，兼容旧版时请另备完整列表包。
+- 源与推荐位的 `description` 各最多 200 字符。推荐入口 `entry` 需匹配 `^[A-Za-z_][A-Za-z0-9_]*$`，`cacheMinutes` 范围为 0–10080。
+- 包体最多 20 MiB，ZIP 最多 64 个条目，解压后每个文件最多 5 MiB，合计最多 32 MiB。运行时沙箱单次 HTTP 响应上限为 10 MiB，单次请求默认超时 30 秒。
+
+在仓库根目录任选以下入口。两种入口共用 Python 3.9+ 的打包逻辑，按 manifest 引用收集源脚本、推荐配置和推荐脚本。无推荐位时请移除未使用的引用。
 
 ```bash
-# 1) 仓库自带（python，需已安装 python）
+# Python 3.9+
 python scripts/pack_jdr.py my-source my-source.jdr
 
-# 2) 仓库自带（kotlin，需已安装 kotlin 运行器）
+# Kotlin 运行器 + Python 3.9+
 kotlin scripts/pack_jdr.main.kts my-source my-source.jdr
-
-# 3) 手动（零环境）：把目录内文件用任意压缩工具压成 zip，后缀改为 .jdr
 ```
 
-方式 3 的关键坑：**压缩"目录里面的文件"，不要压缩整个目录**。右键压缩文件夹会让  
-zip 里多出一层（`my-source/manifest.json`），导入时报"包内缺少 manifest.json"。  
-正确做法是进入目录全选文件后压缩，得到 zip 的根上直接就是 `manifest.json`。  
-打包本身不需要开发环境——.jdr 就是普通 ZIP 改了后缀；导入时播放器会做全套校验，  
-有问题会弹出具体原因（manifest 格式、源 id 冲突、脚本缺失等），改完重新打包即可。
+手动打包时，仅将 `manifest.json` 和引用的文件按相对路径压缩为 ZIP，再改后缀为 `.jdr`。确保 `manifest.json` 在根目录，排除旧包、测试和说明文件。手动压缩会跳过打包工具的校验，最终以 App 导入和运行结果为准。
 
 ## 五、导入与验证
 
@@ -579,6 +851,8 @@ zip 里多出一层（`my-source/manifest.json`），导入时报"包内缺少 m
    点结果 → 章节弹窗 → 加入书架 → 播放。
 4. 出错时信息以 Snackbar 显示；脚本里 `log(...)` 的内容在  
    `adb logcat | grep "jdr:"` 可见。
+5. 分页源验证首批、续取、失败重试和结束游标。音乐源切换两首不同封面的歌曲，检查歌手和封面。逐首模式还要验证手动下一首和自然播完。
+6. 结束 App 进程并重新打开，从书架直接播放并打开字幕，确认没有附加字段也能恢复。若音频返回了 `headers`，手动验证时带齐请求头，以实际 GET 和播放结果为准。
 
 ## 六、常见坑
 
@@ -589,7 +863,7 @@ zip 里多出一层（`my-source/manifest.json`），导入时报"包内缺少 m
 | "manifest.id 非法"          | 包 id 含大写/中文/空格/斜杠，只允许 `a-z 0-9 . _ -`                                |
 | 搜索没结果也没报错                 | `resp.status` 没判断，或 JSON 层级取错（先 `log(resp.body.slice(0,200))`）       |
 | 签名/加密对不上                  | 拼接顺序、时间戳是**秒**还是毫秒（`timestamp()` 秒 / `timestampMs()` 毫秒）、JSON 是否紧凑格式 |
-| 章节只显示前 30 / 50 集            | `chapters` 只返回了第一页：契约要求一次返回完整列表，App 不会翻第二页（见「3. 章节」）                      |
+| 章节只显示前 30 / 50 集            | 未声明分页能力的源需一次返回完整列表；分页源检查 `chapterPaging`、返回对象和 `nextCursor`，仅显示当前窗口是预期行为（见「3. 章节」） |
 | 章节透传字段拿不到                 | 确认上一阶段返回对象里确实带了该字段（透传缓存只在进程内，脚本要做兜底）                                 |
 | 证书报错                      | 源站证书链损坏时在 manifest 加 `"allowInsecure": true`（只影响该包）                  |
 | 播放时 403 / 搜索有结果但无法播放      | CDN 防盗链：audio 改返回 `{url, headers:{Referer:...}}`（见示例源 C），release 版看不了脚本日志，需 debug 版排障 |
@@ -598,3 +872,4 @@ zip 里多出一层（`my-source/manifest.json`），导入时报"包内缺少 m
 | 直播播放时进度来回跳              | 源是直播流（清单无 `#EXT-X-ENDLIST`）：新版 App 会自动显示「直播中」并隐藏进度条；确认 `chapters` 的 `duration` 填了 `0` |
 | 接口 412 / 搜出来全是空           | 站点 Cookie 风控：先访问主页预热 Cookie（见示例源 C 第 1 点），并确认 UA 是浏览器 UA、请求间隔 ≥300ms  |
 | 想看请求长什么样                  | 脚本里 `log(url)`、`log(resp.body.slice(0, 200))`，Logcat 过滤 `jdr:`（**debug 版 APK 才有**） |
+| 章节拉到一半就断，或报「列表拉取失败」     | 分页接口限流：连续请求后返回空 body（静默失败，不是报错）。按「三·十」在循环里加 `await sleep(...)` 降速，空页先重试几次再判定到底；单页 `limit` 别超过服务端上限 |

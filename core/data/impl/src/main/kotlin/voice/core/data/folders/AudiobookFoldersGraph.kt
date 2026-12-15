@@ -43,6 +43,13 @@ public interface AudiobookFoldersGraph {
 
   @Provides
   @SingleIn(AppScope::class)
+  @LocalSaveGrantsStore
+  private fun localSaveGrants(factory: VoiceDataStoreFactory): DataStore<Set<Uri>> {
+    return factory.createUriSet("localSaveGrants")
+  }
+
+  @Provides
+  @SingleIn(AppScope::class)
   @BookshelfMigrationDoneStore
   private fun bookshelfMigrationDone(factory: VoiceDataStoreFactory): DataStore<Boolean> {
     return factory.boolean("bookshelfMigrationDone", defaultValue = false)

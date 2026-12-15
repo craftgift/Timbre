@@ -79,7 +79,7 @@ fun WebDavServersScreen(origin: Origin) {
     )
   }
   viewState.deleteCandidate?.let { _ ->
-    WebDavDeleteConfirmView(listener = viewModel)
+    WebDavDeleteConfirmView(viewState, listener = viewModel)
   }
 }
 
@@ -100,14 +100,21 @@ private fun WebDavServersView(
           }
         },
         actions = {
-          IconButton(onClick = listener::addServer) {
+          IconButton(onClick = listener::addServer, enabled = !viewState.loadFailed) {
             Icon(imageVector = VoiceIcons.Add, contentDescription = stringResource(StringsR.string.webdav_server_add))
           }
         },
       )
     },
   ) { contentPadding ->
-    if (viewState.servers.isEmpty()) {
+    if (viewState.loadFailed) {
+      Column(Modifier.padding(contentPadding).padding(24.dp)) {
+        Text(stringResource(StringsR.string.webdav_error))
+        TextButton(onClick = listener::retryLoad) {
+          Text(stringResource(StringsR.string.cloud_drive_retry))
+        }
+      }
+    } else if (viewState.servers.isEmpty()) {
       Text(
         modifier = Modifier
           .padding(contentPadding)
@@ -149,22 +156,22 @@ private fun WebDavServersView(
 }
 
 @Composable
-private fun WebDavDeleteConfirmView(listener: WebDavServersViewModel) {
+private fun WebDavDeleteConfirmView(viewState: WebDavServersViewState, listener: WebDavServersViewModel) {
   AlertDialog(
     onDismissRequest = listener::dismissDelete,
     title = {
       Text(stringResource(StringsR.string.webdav_server_delete))
     },
     text = {
-      Text(stringResource(StringsR.string.webdav_delete_server_message))
+      Text(stringResource(if (viewState.deleteFailed) StringsR.string.webdav_error else StringsR.string.webdav_delete_server_message))
     },
     confirmButton = {
-      TextButton(onClick = listener::confirmDelete) {
-        Text(stringResource(StringsR.string.webdav_delete))
+      TextButton(onClick = listener::confirmDelete, enabled = !viewState.deleting) {
+        Text(stringResource(if (viewState.deleteFailed) StringsR.string.cloud_drive_retry else StringsR.string.webdav_delete))
       }
     },
     dismissButton = {
-      TextButton(onClick = listener::dismissDelete) {
+      TextButton(onClick = listener::dismissDelete, enabled = !viewState.deleting) {
         Text(stringResource(StringsR.string.common_dialog_cancel))
       }
     },

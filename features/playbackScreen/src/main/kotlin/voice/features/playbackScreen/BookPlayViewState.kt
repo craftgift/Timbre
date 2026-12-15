@@ -4,7 +4,9 @@ import androidx.compose.runtime.Immutable
 import voice.core.data.BookId
 import voice.core.data.ChapterId
 import voice.core.online.OnlinePlaybackErrorKind
+import voice.core.online.OnlineSubtitleCue
 import voice.core.playback.misc.Decibel
+import voice.core.playback.PlaybackMode
 import voice.features.sleepTimer.SleepTimerViewState
 import kotlin.time.Duration
 
@@ -19,13 +21,28 @@ data class BookPlayViewState(
   val playing: Boolean,
   val cover: String?,
   val skipSilence: Boolean,
+  val trackArtwork: ByteArray? = null,
+  val trackArtworkLoading: Boolean = false,
+  /** 在线章节自带的封面地址（如电台曲目的专辑图），null 时回退书封面。 */
+  val chapterCoverUrl: String? = null,
   val loading: Boolean = false,
+  val playbackMode: PlaybackMode = PlaybackMode.Sequential,
   /**
    * 直播源（HLS 滑动窗口）：进度条没有意义，显示「直播中」并禁用快进快退。
    * 默认 false，点播书籍的行为完全不变。
    */
   val isLive: Boolean = false,
   val seekTarget: PlaybackSeekTarget? = null,
+  /**
+   * 音源是否支持字幕。true 时播放页启用左滑字幕入口；false 时入口完全
+   * 隐藏，播放页体验与从前完全一致。
+   */
+  val subtitlesAvailable: Boolean = false,
+  /** 当前章节的字幕。空列表配合 [subtitlesAvailable] 表示本集暂无字幕。 */
+  val subtitles: List<OnlineSubtitleCue> = emptyList(),
+  val subtitlesLoading: Boolean = false,
+  /** 当前章节内的播放位置（毫秒），字幕面板用它做进度同步高亮。 */
+  val chapterPositionMs: Long = 0L,
 ) {
 
   sealed interface SleepTimerViewState {
@@ -76,6 +93,7 @@ internal sealed interface BookPlayDialogViewState {
   ) : BookPlayDialogViewState {
 
     data class ItemViewState(
+      val target: PlaybackSeekTarget,
       val number: Int,
       val name: String,
       val active: Boolean,

@@ -1,0 +1,12 @@
+{
+  "id": "org.example.sdk.lyrics",
+  "name": "SDK 歌词示例",
+  "version": "1.0.0",
+  "sources": [{
+    "id": "sdk-lyrics",
+    "name": "SDK 同步歌词",
+    "description": "演示 LRC 时间标签转换和无歌词返回值，音频地址为占位。",
+    "script": "source.js",
+    "capabilities": ["search", "chapters", "audio", "subtitles"]
+  }]
+}

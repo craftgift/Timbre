@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +51,15 @@ fun CloudDriveBrowseScreen(
     topBar = {
       TopAppBar(
         title = { Text(state.path.lastOrNull()?.name ?: rootName) },
+        actions = {
+          if (state.busy) {
+            CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(24.dp))
+          } else if (state.error == null) {
+            IconButton(onClick = viewModel::retry, enabled = !state.loading && state.path.isNotEmpty()) {
+              Icon(VoiceIcons.Sync, stringResource(StringsR.string.cloud_drive_refresh_folder))
+            }
+          }
+        },
         navigationIcon = {
           IconButton(onClick = viewModel::back) {
             Icon(VoiceIcons.ArrowBack, stringResource(StringsR.string.cloud_drive_up))
@@ -90,7 +100,6 @@ fun CloudDriveBrowseScreen(
       }
       else -> LazyColumn(contentPadding = padding) {
         item { Text(stringResource(StringsR.string.cloud_drive_import_hint), Modifier.padding(16.dp)) }
-        if (state.busy) item { CircularProgressIndicator(Modifier.padding(16.dp)) }
         if (state.entries.isEmpty()) {
           item {
             Text(stringResource(StringsR.string.cloud_drive_empty), Modifier.padding(16.dp))

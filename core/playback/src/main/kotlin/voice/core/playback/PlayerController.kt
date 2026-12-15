@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.asDeferred
 import kotlinx.coroutines.isActive
@@ -31,6 +32,7 @@ import voice.core.data.BookId
 import voice.core.data.ChapterId
 import voice.core.data.repo.BookContentRepo
 import voice.core.data.store.CurrentBookStore
+import voice.core.data.store.PlaybackModeStore
 import voice.core.logging.api.Logger
 import voice.core.online.OnlinePlaybackCatalog
 import voice.core.playback.misc.Decibel
@@ -56,6 +58,8 @@ class PlayerController(
   private val context: Context,
   @CurrentBookStore
   private val currentBookStoreId: DataStore<BookId?>,
+  @PlaybackModeStore
+  private val playbackModes: DataStore<Map<String, Int>>,
   private val contentRepo: BookContentRepo,
   private val mediaItemProvider: MediaItemProvider,
   private val onlinePlaybackCatalog: OnlinePlaybackCatalog,
@@ -212,6 +216,24 @@ class PlayerController(
     controller.sendCustomCommand(CustomCommand.ForceSeekToNext)
   }
 
+  fun cyclePlaybackMode() {
+    scope.launch {
+      val controller = awaitConnect() ?: return@launch
+      val bookId = currentBookStoreId.data.first() ?: return@launch
+      val mode = controller.playbackMode().next()
+      controller.applyPlaybackMode(mode)
+      // 模式是每本书自己的：只写当前这本，别的书不受影响
+      playbackModes.updateData { it + (bookId.value to mode.ordinal) }
+    }
+  }
+
+  fun playbackModeFlow(): Flow<PlaybackMode> = combine(
+    currentBookStoreId.data,
+    playbackModes.data,
+  ) { bookId, modes ->
+    bookId?.let { modes[it.value]?.toPlaybackMode() } ?: PlaybackMode.Sequential
+  }
+
   suspend fun playBook(
     book: Book,
     autoPlay: Boolean = true,
@@ -231,6 +253,10 @@ class PlayerController(
     ensureSelected()
     controller.setMediaItem(mediaItem)
     controller.prepare()
+    // 每本书带回自己的播放模式：随机/循环只在本书生效，换书自动切回那本书的上次模式
+    controller.applyPlaybackMode(
+      playbackModes.data.first()[book.id.value]?.toPlaybackMode() ?: PlaybackMode.Sequential,
+    )
     val assembled = awaitAssembledPlaylist(controller, book.id, position.index)
     ensureSelected()
     check(assembled && playlistAssembled(controller.currentMediaItem?.mediaId, controller.mediaItemCount, book.id, position.index)) {

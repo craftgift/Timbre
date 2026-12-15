@@ -49,6 +49,9 @@ dependencies {
   implementation(libs.coroutines.core)
   implementation(libs.okhttp)
   implementation(libs.serialization.json)
+  // HTML scraping sources (PTCMS/CMS style) need selectors; jsoup runs host-side
+  // so scripts only declare "which element, which attribute".
+  implementation(libs.jsoup)
 
   testImplementation(libs.kotlin.testJunit)
   testImplementation(libs.coroutines.test)

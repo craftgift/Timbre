@@ -12,7 +12,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import voice.core.cloudDrive.CloudDriveAccount
@@ -23,11 +25,13 @@ import voice.core.common.MainScope
 import voice.navigation.Destination
 import voice.navigation.Navigator
 import voice.navigation.Origin
+import java.io.IOException
 
 enum class CloudDriveError { Authentication, Network }
 
 data class CloudDriveSettingsState(
   val accounts: List<CloudDriveAccount> = emptyList(),
+  val storageUnavailable: Boolean = false,
   val busy: Boolean = false,
   val error: CloudDriveError? = null,
 )
@@ -41,6 +45,7 @@ class CloudDriveSettingsViewModel(
 ) {
   private val scope = MainScope(dispatcherProvider)
   private val status = MutableStateFlow(CloudDriveSettingsState())
+  private val readAttempt = MutableStateFlow(0)
   private var job: Job? = null
   private var generation = 0L
   val providers get() = library.providers
@@ -50,10 +55,18 @@ class CloudDriveSettingsViewModel(
     // accounts() builds a new flow on every call and collectAsState keys on the
     // flow instance, so without remember every recomposition would restart the
     // store subscription.
-    val accounts by remember { library.accounts() }.collectAsState(initial = emptyList())
+    val attempt by readAttempt.collectAsState()
+    val snapshot by remember(attempt) {
+      library.accounts().map { CloudDriveSettingsState(accounts = it) }.catch { error ->
+        if (error !is IOException) throw error
+        emit(CloudDriveSettingsState(storageUnavailable = true))
+      }
+    }.collectAsState(initial = CloudDriveSettingsState())
     val state by status.collectAsState()
-    return state.copy(accounts = accounts)
+    return state.copy(accounts = snapshot.accounts, storageUnavailable = snapshot.storageUnavailable)
   }
+
+  fun retryRead() = readAttempt.update { it + 1 }
 
   fun openProvider(providerId: String) {
     navigator.goTo(Destination.CloudDriveSettings(providerId, origin))

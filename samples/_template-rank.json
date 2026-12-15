@@ -1,0 +1,14 @@
+{
+  "$schema": "./schemas/recommender.schema.json",
+  "script": "yourrank.js",
+  "recommenders": [
+    {
+      "id": "hot",
+      "name": "热门榜单",
+      "entry": "__rec_hot",
+      "description": "站内播放量最高",
+      "cacheMinutes": 180,
+      "pageSize": 0
+    }
+  ]
+}

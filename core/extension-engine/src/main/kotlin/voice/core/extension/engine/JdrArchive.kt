@@ -54,6 +54,13 @@ public data class RecommenderConfig(
   public val recommenders: List<ExtensionRecommenderMeta> = emptyList(),
 )
 
+/** Optional source-specific chapter paging settings. */
+@Serializable
+public data class ExtensionChapterPagingOptions(
+  public val pageSize: Int = 30,
+  public val prefetchDistance: Int = 5,
+)
+
 /** One source (interface) declared by a .jdr package manifest. */
 @Serializable
 public data class ExtensionSourceMeta(
@@ -74,11 +81,27 @@ public data class ExtensionSourceMeta(
    * manifest to one line and each script owns its own config file.
    */
   public val recommenderConfig: String = "",
+  public val chapterPagingOptions: ExtensionChapterPagingOptions? = null,
 ) {
   public companion object {
     public const val CAP_SEARCH: String = "search"
     public const val CAP_CHAPTERS: String = "chapters"
     public const val CAP_AUDIO: String = "audio"
+
+    /**
+     * Declares that the source can sign the user in (it implements `loginUrl` +
+     * `checkLogin`). Packages were rejected with "含未知能力: [login]" while this
+     * was missing, which silently blocked every login-capable source.
+     */
+    public const val CAP_LOGIN: String = "login"
+
+    /**
+     * Declares that the source implements the optional `subtitles` stage
+     * (params `{bookId, chapterId, ...chapters自定义字段}`, returning
+     * `[{start, end, text}]` in ms, or `[]`/`null` when the chapter has none).
+     */
+    public const val CAP_SUBTITLES: String = "subtitles"
+    public const val CAP_CHAPTER_PAGING: String = "chapterPaging"
   }
 }
 
@@ -137,7 +160,14 @@ public class JdrArchive private constructor(
     private val MANIFEST_ID_REGEX = Regex("^[a-z0-9][a-z0-9._-]{1,63}$")
     private val SOURCE_ID_REGEX = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
     private val KNOWN_CAPABILITIES =
-      setOf(ExtensionSourceMeta.CAP_SEARCH, ExtensionSourceMeta.CAP_CHAPTERS, ExtensionSourceMeta.CAP_AUDIO)
+      setOf(
+        ExtensionSourceMeta.CAP_SEARCH,
+        ExtensionSourceMeta.CAP_CHAPTERS,
+        ExtensionSourceMeta.CAP_AUDIO,
+        ExtensionSourceMeta.CAP_LOGIN,
+        ExtensionSourceMeta.CAP_SUBTITLES,
+        ExtensionSourceMeta.CAP_CHAPTER_PAGING,
+      )
     private val ENTRY_REGEX = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
     private const val MAX_DESCRIPTION_LENGTH = 200
     private const val MAX_RECOMMENDER_PAGE_SIZE: Int = 100
@@ -291,6 +321,14 @@ public class JdrArchive private constructor(
         val unknown = source.capabilities - KNOWN_CAPABILITIES
         if (unknown.isNotEmpty()) {
           throw JdrFormatException("源 ${source.id} 含未知能力: $unknown")
+        }
+        source.chapterPagingOptions?.let { options ->
+          if (options.pageSize !in 1..100) {
+            throw JdrFormatException("源 ${source.id} 的 chapterPagingOptions.pageSize 需在 1-100 之间")
+          }
+          if (options.prefetchDistance !in 0..100) {
+            throw JdrFormatException("源 ${source.id} 的 chapterPagingOptions.prefetchDistance 需在 0-100 之间")
+          }
         }
         if (source.description.length > MAX_DESCRIPTION_LENGTH) {
           throw JdrFormatException("源 ${source.id} 的说明超过 $MAX_DESCRIPTION_LENGTH 字")

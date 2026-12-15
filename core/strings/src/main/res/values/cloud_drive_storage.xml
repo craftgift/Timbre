@@ -1,0 +1,4 @@
+<resources>
+    <string name="cloud_drive_refresh_folder">Refresh folder</string>
+    <string name="cloud_drive_storage_unavailable">Could not read your cloud drive settings. Your saved settings have been kept.</string>
+</resources>

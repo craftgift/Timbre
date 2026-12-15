@@ -35,6 +35,10 @@ class OnlinePlaybackCatalogTest {
   private val chapterStore = OnlineChapterStore(createTempDirectory("online-chapters").toFile())
   private val catalog = OnlinePlaybackCatalog(service, FakeBooksStore(), chapterStore)
 
+  init {
+    coEvery { service.supportsChapterPaging(any()) } returns false
+  }
+
   private fun shelfBook() = OnlineBook(
     source = SOURCE,
     bookId = BOOK_ID,
@@ -95,6 +99,109 @@ class OnlinePlaybackCatalogTest {
   fun `book uri round trip`() {
     val uri = OnlineUri.buildBookUri("A", "abc/42")
     assertEquals(OnlineBookRef("A", "abc/42"), OnlineUri.parseBookUri(uri))
+  }
+
+  @Test
+  fun `chapter paging capability follows online source and rejects local books`() = runTest {
+    assertFalse(catalog.supportsChapterPaging(bookId()))
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    assertTrue(catalog.supportsChapterPaging(bookId()))
+    assertFalse(catalog.supportsChapterPaging(BookId("content://media/1")))
+    coVerify(exactly = 2) { val _ = service.supportsChapterPaging(SOURCE) }
+  }
+
+  @Test
+  fun `chapter windows update stashed playback and announce a new playlist`() = runTest {
+    val initial = shelfBook()
+    coEvery { service.shelfBook(initial.key) } returns null
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    catalog.stashForPlayback(initial)
+    val current = ChapterId(OnlineUri.build(SOURCE, BOOK_ID, "c3"))
+    val expanded = initial.chapters + OnlineChapter(id = "c4", title = "Fourth")
+    coEvery { service.extendChapterWindow(SOURCE, BOOK_ID, "c3", initial.chapters) } returns expanded
+
+    catalog.ensureChapterWindow(bookId(), current)
+
+    assertEquals(expanded, chapterStore.chapters(initial.key))
+    assertEquals(1, catalog.chapterWindowsVersion.value)
+    assertEquals(listOf("c1", "c2", "c3", "c4"),
+      assertNotNull(catalog.book(bookId())).chapters.map { OnlineUri.parse(it.id.value)?.chapterId })
+  }
+
+  @Test
+  fun `manual next on another book completes while a prefetch is suspended`() = runTest {
+    val initial = shelfBook()
+    val other = initial.copy(bookId = "other")
+    coEvery { service.shelfBook(any()) } returns null
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    catalog.stashForPlayback(initial)
+    catalog.stashForPlayback(other)
+    val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+    coEvery { service.extendChapterWindow(SOURCE, BOOK_ID, "c3", initial.chapters) } coAnswers {
+      started.complete(Unit)
+      release.await()
+      null
+    }
+    coEvery { service.extendChapterWindow(SOURCE, "other", "c3", other.chapters, true) } returns null
+    val pending = async { catalog.ensureChapterWindow(bookId(), ChapterId(OnlineUri.build(SOURCE, BOOK_ID, "c3"))) }
+    started.await()
+    try {
+      withContext(Dispatchers.Default) {
+        kotlinx.coroutines.withTimeout(5_000) {
+          catalog.ensureChapterWindow(BookId(OnlineUri.buildBookUri(SOURCE, "other")), ChapterId(OnlineUri.build(SOURCE, "other", "c3")), true)
+        }
+      }
+      coVerify(exactly = 1) { val _ = service.extendChapterWindow(SOURCE, "other", "c3", other.chapters, true) }
+    } finally {
+      release.complete(Unit)
+    }
+    pending.await()
+  }
+
+  @Test
+  fun `late window after session reset cannot recreate removed chapters`() = runTest {
+    val initial = shelfBook()
+    coEvery { service.shelfBook(initial.key) } returns null
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    catalog.stashForPlayback(initial)
+    val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+    coEvery { service.extendChapterWindow(SOURCE, BOOK_ID, "c3", initial.chapters) } coAnswers {
+      started.complete(Unit)
+      release.await()
+      initial.chapters + OnlineChapter("c4", "Late")
+    }
+    val pending = async { catalog.ensureChapterWindow(bookId(), ChapterId(OnlineUri.build(SOURCE, BOOK_ID, "c3"))) }
+    started.await()
+    catalog.resetSessionPosition(initial.key)
+    chapterStore.remove(initial.key)
+    release.complete(Unit)
+    pending.await()
+    assertTrue(chapterStore.chapters(initial.key).isEmpty())
+    assertEquals(0, catalog.chapterWindowsVersion.value)
+  }
+
+  @Test
+  fun `forced chapter windows forward force and still return Unit`() = runTest {
+    val initial = shelfBook()
+    coEvery { service.shelfBook(initial.key) } returns null
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    catalog.stashForPlayback(initial)
+    coEvery { service.extendChapterWindow(SOURCE, BOOK_ID, "c3", initial.chapters, true) } returns null
+
+    val result: Unit = catalog.ensureChapterWindow(bookId(), ChapterId(OnlineUri.build(SOURCE, BOOK_ID, "c3")), force = true)
+
+    assertEquals(Unit, result)
+    coVerify(exactly = 1) { val _ = service.extendChapterWindow(SOURCE, BOOK_ID, "c3", initial.chapters, true) }
+    assertEquals(0, catalog.chapterWindowsVersion.value)
+  }
+
+  @Test
+  fun `chapter windows reject a chapter belonging to another book`() = runTest {
+    catalog.ensureChapterWindow(bookId(), ChapterId(OnlineUri.build(SOURCE, "different", "c1")))
+    coVerify(exactly = 0) { val _ = service.extendChapterWindow(any(), any(), any(), any(), any()) }
+    assertEquals(0, catalog.chapterWindowsVersion.value)
   }
 
   @Test
@@ -306,6 +413,30 @@ class OnlinePlaybackCatalogTest {
     assertEquals(STREAM_URL, first.await()?.url)
     assertEquals(STREAM_URL, second.await()?.url)
     assertEquals(1, calls)
+  }
+
+  @Test
+  fun `replacement player load survives cancellation of the original loader`() = runTest {
+    val ref = OnlineChapterRef(THIRD_PARTY_SOURCE, BOOK_ID, "c1")
+    val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+    var calls = 0
+    coEvery { service.resolveDirectUrl(THIRD_PARTY_SOURCE, BOOK_ID, "c1", null) } coAnswers {
+      if (++calls == 1) {
+        started.complete(Unit)
+        kotlinx.coroutines.awaitCancellation()
+      }
+      ResolvedStream(STREAM_URL)
+    }
+    val original = async { catalog.resolveStreamForPlayback(ref) }
+    started.await()
+    val replacement = async { catalog.resolveStreamForPlayback(ref) }
+    val another = async { catalog.resolveStreamUrl(ref) }
+    testScheduler.runCurrent()
+    assertEquals(1, calls)
+    original.cancel()
+    assertEquals(StreamResolution.Success(ResolvedStream(STREAM_URL)), replacement.await())
+    assertEquals(STREAM_URL, another.await()?.url)
+    assertEquals(2, calls)
   }
 
   @Test
@@ -548,6 +679,24 @@ class OnlinePlaybackCatalogTest {
     assertEquals(5_000L, stored.skipIntroMs)
     assertEquals(3_000L, stored.skipOutroMs)
     assertEquals(4, chapterStore.chapters("A::$BOOK_ID").size)
+  }
+
+  @Test
+  fun `refreshing a paged source keeps the current window and playback position`() = runTest {
+    val window = (31..150).map { OnlineChapter(id = "c$it", title = "Chapter $it", order = it) }
+    chapterStore.put("A::$BOOK_ID", window)
+    val store = FakeBooksStore(listOf(shelfBook().copy(
+      chapters = emptyList(), currentChapterId = "c140", positionMs = 42_000L,
+    )))
+    val catalog = OnlinePlaybackCatalog(service, store, chapterStore)
+    coEvery { service.shelfBook("A::$BOOK_ID") } returns store.data.first().single()
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    coEvery { service.refreshChapters(SOURCE, BOOK_ID) } returns shelfBook().chapters
+
+    assertEquals(OnlineChapterRefreshResult.UpToDate(120), catalog.refreshChapters(bookId()))
+    assertEquals(window, chapterStore.chapters("A::$BOOK_ID"))
+    assertEquals("c140", store.data.first().single().currentChapterId)
+    assertEquals(42_000L, store.data.first().single().positionMs)
   }
 
   @Test

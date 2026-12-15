@@ -25,6 +25,90 @@ import kotlin.test.assertTrue
 @RunWith(AndroidJUnit4::class)
 class AudiobookFolderSnapshotTest {
   @Test
+  fun removingShelfEntryKeepsTheSaveGrantUntilReleased() = runTest {
+    val uri = tree("shared")
+    val fixture = Fixture(mapOf(FolderType.SingleFolder to setOf(uri)))
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    val _ = fixture.saveGrants.updateData { setOf(uri) }
+    fixture.folders.remove(uri, FolderType.SingleFolder)
+    assertTrue(context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission })
+
+    LocalSaveServiceImpl(context, fixture.folders, fixture.saveGrants).release(uri)
+    assertFalse(context.contentResolver.persistedUriPermissions.any { it.uri == uri })
+  }
+
+  @Test
+  fun releasingDestinationPreservesTheGrantUsedByAnOpaqueShelfChild() = runTest {
+    val uri = tree("music")
+    val child = DocumentsContract.buildDocumentUriUsingTree(uri, "opaque-id")
+    val fixture = Fixture(mapOf(FolderType.SingleFolder to setOf(child)))
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    val _ = fixture.saveGrants.updateData { setOf(uri) }
+
+    LocalSaveServiceImpl(context, fixture.folders, fixture.saveGrants).release(uri)
+
+    assertTrue(context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission })
+    assertTrue(fixture.saveGrants.data.first().isEmpty())
+    assertFalse(uri.coversRegistration(tree("music-other")))
+    assertFalse(uri.coversRegistration(DocumentsContract.buildDocumentUri("other.documents", "music/Child")))
+  }
+
+  @Test
+  fun releasingParentKeepsIndependentChildAndUnrelatedGrantsOnly() = runTest {
+    val parent = tree("music")
+    val child = tree("music/Child")
+    val other = tree("other")
+    val fixture = Fixture(mapOf(FolderType.SingleFolder to setOf(child)))
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    val resolver = context.contentResolver
+    for (uri in listOf(parent, child, other)) {
+      resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val _ = fixture.saveGrants.updateData { setOf(parent) }
+
+    LocalSaveServiceImpl(context, fixture.folders, fixture.saveGrants).release(parent)
+
+    assertFalse(parent in resolver.readableFolderGrants())
+    assertTrue(child in resolver.readableFolderGrants())
+    assertTrue(other in resolver.readableFolderGrants())
+    assertTrue(parent.neededBy(child, emptySet()))
+  }
+
+  @Test
+  fun removingLastMigratedEntryReleasesOnlyItsOwningTree() = runTest {
+    val parent = tree("music")
+    val first = DocumentsContract.buildDocumentUriUsingTree(parent, "music/Child")
+    val second = DocumentsContract.buildDocumentUriUsingTree(parent, "opaque-id")
+    val other = tree("music/Independent")
+    val fixture = Fixture(mapOf(FolderType.SingleFolder to setOf(first, other), FolderType.SingleFile to setOf(second)))
+    val resolver = ApplicationProvider.getApplicationContext<Application>().contentResolver
+    for (uri in listOf(parent, other)) {
+      resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    fixture.folders.remove(first, FolderType.SingleFolder)
+    assertTrue(parent in resolver.readableFolderGrants())
+    fixture.folders.remove(second, FolderType.SingleFile)
+    assertFalse(parent in resolver.readableFolderGrants())
+    assertTrue(other in resolver.readableFolderGrants())
+  }
+
+  @Test
+  fun removingMigratedChildKeepsAnActiveSaveDestination() = runTest {
+    val parent = tree("music")
+    val child = DocumentsContract.buildDocumentUriUsingTree(parent, "opaque-id")
+    val fixture = Fixture(mapOf(FolderType.SingleFolder to setOf(child)))
+    val resolver = ApplicationProvider.getApplicationContext<Application>().contentResolver
+    resolver.takePersistableUriPermission(parent, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val _ = fixture.saveGrants.updateData { setOf(parent) }
+
+    fixture.folders.remove(child, FolderType.SingleFolder)
+    assertTrue(parent in resolver.readableFolderGrants())
+  }
+
+  @Test
   fun missingGrantKeepsRegistrationAndHealthyFoldersInTheSameSnapshot() = runTest {
     val a = tree("A")
     val b = tree("B")
@@ -174,12 +258,14 @@ class AudiobookFolderSnapshotTest {
     var permissionReads = 0
     private val context: Context = ApplicationProvider.getApplicationContext<Application>()
     private val stores = FolderType.entries.associateWith { MemoryDataStore(registrations[it].orEmpty()) }
+    val saveGrants = MemoryDataStore(emptySet<Uri>())
     val folders = AudiobookFoldersImpl(
       rootAudioBookFoldersStore = stores.getValue(FolderType.Root),
       singleFolderAudiobookFoldersStore = stores.getValue(FolderType.SingleFolder),
       singleFileAudiobookFoldersStore = stores.getValue(FolderType.SingleFile),
       authorAudiobookFoldersStore = stores.getValue(FolderType.Author),
       bookshelfMigrationDoneStore = MemoryDataStore(true),
+      saveGrants = saveGrants,
       context = context,
       cachedDocumentFileFactory = factory ?: DelegatingCachedDocumentFileFactory(context, emptySet()),
       analytics = mockk(relaxed = true),

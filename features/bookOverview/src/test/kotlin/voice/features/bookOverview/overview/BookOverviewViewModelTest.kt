@@ -141,6 +141,13 @@ class BookOverviewViewModelTest {
       assertEquals("https://example.com/cover.jpg", initialItemState.value.cover)
       assertEquals(UNKNOWN_TIME_LABEL, initialItemState.value.remainingTime)
 
+      // Remote cover URLs are separate from the projected book and can change independently.
+      val nextCover = "https://example.com/new-cover.jpg"
+      onlineBooksStore.updateData { books -> books.map { it.copy(cover = nextCover) } }
+      var refreshed = awaitItem().anyCard(onlineBookId)
+      while (refreshed.cover != nextCover) refreshed = awaitItem().anyCard(onlineBookId)
+      assertEquals(UNKNOWN_TIME_LABEL, refreshed.remainingTime)
+
       // Loading chapter metadata changes the library snapshot. Read the
       // updated shelf just as the UI does when its book mapping changes.
       onlineChapterStore.put(
@@ -737,6 +744,29 @@ class BookOverviewViewModelTest {
         cancelAndIgnoreRemainingEvents()
       }
     }
+
+  @Test
+  fun `unreadable cloud settings leave the local shelf and search available`() = runTest {
+    val failure = androidx.datastore.core.CorruptionException("bad cloud settings")
+    val library = mockk<voice.core.cloudDrive.CloudDriveLibrary> {
+      every { mappings() } returns kotlinx.coroutines.flow.flow { throw failure }
+      every { indexedFolders() } returns kotlinx.coroutines.flow.flow { throw failure }
+      coEvery { refreshMappedFolders() } throws failure
+    }
+    val local = book(name = "Local story")
+    val model = viewModel(cloudLibrary = library, books = listOf(local))
+    model.onSearchActiveChange(true)
+    model.onSearchQueryChange("Local story")
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.state() }.test {
+      var state = awaitItem()
+      while (!state.booksLoaded || (state.searchViewState as? BookSearchViewState.SearchResults)?.books?.any { it.id == local.id } != true) {
+        state = awaitItem()
+      }
+      assertTrue(state.cloudMappings.isEmpty())
+      coVerify { library.refreshMappedFolders() }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
 
   @Test
   fun `mapped folders survive an empty shelf and removal only removes the mapping`() = runTest {

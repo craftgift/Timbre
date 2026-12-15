@@ -18,8 +18,12 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import voice.core.cloudDrive.CloudDriveEntry
@@ -140,8 +144,8 @@ class BookOverviewViewModel(
     val storedOnlineBooks = remember { onlineBooksStore.data }
       .collectAsState<List<OnlineBook>, List<OnlineBook>?>(initial = null).value
     val booksLoaded = localBooksSnapshot != null && storedOnlineBooks != null
-    val cloudMappings = remember { cloudDriveLibrary.mappings() }.collectAsState(initial = emptyList()).value
-    val webDavSources = remember { webDavLibrary.bookSources() }.collectAsState(initial = emptyList()).value
+    val cloudMappings = remember { cloudDriveLibrary.mappings().forShelf() }.collectAsState(initial = emptyList()).value
+    val webDavSources = remember { webDavLibrary.bookSources().forShelf() }.collectAsState(initial = emptyList()).value
     val webDavMappings = remember(webDavSources) { webDavSources.map { it.toShelfMapping() } }
     val mappings = remember(cloudMappings, webDavMappings) { cloudMappings + webDavMappings }
     val localBooks = remember(localBooksSnapshot) { localBooksSnapshot.orEmpty().filterNot { it.id.isRemotePlaybackBook() } }
@@ -252,7 +256,7 @@ class BookOverviewViewModel(
     // The lambdas read the collected states directly instead of values copied
     // into this composition: a progress or error tick then reaches the card
     // without waiting for a recomposition or emitting a whole new shelf.
-    val groupedBooks = remember(sortedBooks, currentBookId, livePlaybackState, livePosition) {
+    val groupedBooks = remember(sortedBooks, onlineCovers, currentBookId, livePlaybackState, livePosition) {
       sortedBooks.mapValues { (_, categoryBooks) ->
         categoryBooks.associate { book ->
           book.id to book.itemViewState(
@@ -333,13 +337,15 @@ class BookOverviewViewModel(
           isRefreshingCloudFolders = true
           try {
             cloudDriveLibrary.refreshMappedFolders()
+          } catch (e: java.io.IOException) {
+            Logger.w(e, "Could not read mounted folders for search")
           } finally {
             isRefreshingCloudFolders = false
           }
         }
       }
       val indexedCloudFolders = remember {
-        cloudDriveLibrary.indexedFolders()
+        cloudDriveLibrary.indexedFolders().forShelf()
       }.collectAsState(initial = emptyList()).value
       val recentBookSearch = remember {
         recentBookSearchDao.recentBookSearches()
@@ -665,6 +671,16 @@ private fun BookId.toPendingItemViewState(
   )
 }
 private const val IMPORT_PROGRESS_UPDATE_INTERVAL_MS = 250L
+
+// Keep the last good UI snapshot. A failed read must never look like a deletion to the scanner.
+private fun <T> Flow<T>.forShelf(): Flow<T> = retryWhen { cause, attempt ->
+  if (cause !is java.io.IOException || cause is androidx.datastore.core.CorruptionException || attempt >= 2) return@retryWhen false
+  delay(500L * (attempt + 1))
+  true
+}.catch { cause ->
+  if (cause !is java.io.IOException) throw cause
+  Logger.w(cause, "Could not read remote folders for shelf")
+}
 
 private fun cloudProviderKeywords(providerId: String): Array<String> = when (providerId) {
   "quark" -> arrayOf("quark", "夸克", "夸克网盘")

@@ -66,12 +66,13 @@ class ScannerRegistrationRegressionTest {
       val permissions = object : PersistedUriPermissions {
         override fun persistedUris() = setOf(b)
       }
-      val constructor = AudiobookFoldersImpl::class.java.declaredConstructors.single { it.parameterCount == 10 }
-      val analyticsType = constructor.parameterTypes[7]
+      val constructor = AudiobookFoldersImpl::class.java.declaredConstructors.single { it.parameterCount == 11 }
+      val analyticsType = constructor.parameterTypes[8]
       val analytics = Proxy.newProxyInstance(analyticsType.classLoader, arrayOf(analyticsType)) { _, _, _ -> null }
       val folders = constructor.newInstance(
         MemoryDataStore(emptySet<Uri>()), registrations, MemoryDataStore(emptySet<Uri>()),
-        MemoryDataStore(emptySet<Uri>()), MemoryDataStore(true), context, factory, analytics, permissions, remote,
+        MemoryDataStore(emptySet<Uri>()), MemoryDataStore(true), MemoryDataStore(emptySet<Uri>()),
+        context, factory, analytics, permissions, remote,
       ) as AudiobookFolders
       assertTrue(folders.hasAnyFolders())
       assertEquals(setOf(b), folders.all().first()[FolderType.SingleFolder]!!.map { it.uri }.toSet())

@@ -8,8 +8,6 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import voice.core.common.RemoteLibraryMutationGate
@@ -37,20 +35,6 @@ public class WebDavLibrary internal constructor(
   @CurrentBookStore private val currentBookStore: DataStore<BookId?>,
   private val mutationGate: RemoteLibraryMutationGate,
 ) : RemoteLibraryMutationCoordinator {
-
-  /**
-   * Directory listings kept in memory for the life of the process.
-   *
-   * Walking a folder with thousands of entries costs a round trip per visit,
-   * and going back into the same folder is the common case. Nothing is written
-   * to disk: closing the app drops the whole cache.
-   */
-  private val listedFolders = object : LinkedHashMap<String, List<WebDavResource>>(16, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<WebDavResource>>): Boolean {
-      return size > LISTED_FOLDER_LIMIT
-    }
-  }
-  private val listedFolderGate = Mutex()
 
   public suspend fun recoverPendingMigrations() {
     mutationGate.withLock { drainPendingMigrationsLocked() }
@@ -132,8 +116,9 @@ public class WebDavLibrary internal constructor(
     mutationGate.withLock<Unit> {
       drainPendingMigrationsLocked(id)
       val removed = server(id)
-      serversStore.updateData { servers -> servers.filterNot { it.id == id } }
+      // Keep the server available for a retry if either write is interrupted.
       sourcesStore.updateData { sources -> sources.filterNot { it.serverId == id } }
+      serversStore.updateData { servers -> servers.filterNot { it.id == id } }
       resolver.invalidate()
       if (removed != null) {
         client.invalidateListingsForServer(removed)
@@ -226,24 +211,13 @@ public class WebDavLibrary internal constructor(
   /** Servers whose password needs to be re-entered (see [WebDavCredentialResolver.undecryptableServerIds]). */
   public fun undecryptableServerIds(): Set<String> = resolver.undecryptableServerIds()
 
-  /**
-   * Lists [url], reusing a listing taken earlier in this process.
-   *
-   * Pass [refresh] when the user asked to try again: the cached copy is dropped
-   * so the next visit sees whatever changed on the server.
-   */
   public suspend fun list(
     serverId: String,
     url: String,
     refresh: Boolean = false,
   ): List<WebDavResource> {
-    val key = "$serverId|${normalizeRemoteUrl(url)}"
-    if (refresh) listedFolderGate.withLock { listedFolders.remove(key) }
-    listedFolderGate.withLock { listedFolders[key] }?.let { return it }
     val resolved = resolver.byId(serverId) ?: throw WebDavException.Auth(url)
-    val listed = client.list(resolved.server, resolved.password, url)
-    listedFolderGate.withLock { listedFolders[key] = listed }
-    return listed
+    return client.list(resolved.server, resolved.password, url, refresh)
   }
 
   /** Stores a directory mapping without listing children or registering scanner books. */
@@ -269,7 +243,11 @@ public class WebDavLibrary internal constructor(
   public suspend fun removeBookSource(source: WebDavBookSource) {
     mutationGate.withLock<Unit> {
       drainPendingMigrationsLocked(source.serverId)
-      val url = requireCurrentServerUrlLocked(source.serverId, source.url)
+      // Older releases could leave a mapping behind after deleting its server.
+      val url = normalizeRemoteUrl(source.url)
+      server(source.serverId)?.let { current ->
+        require(url.belongsToPrefix(current.baseUrl)) { "WebDAV source does not belong to the current server address" }
+      }
       sourcesStore.updateData { sources ->
         sources.filterNot { it.serverId == source.serverId && normalizeRemoteUrl(it.url) == url && it.mode == source.mode }
       }
@@ -307,9 +285,6 @@ public class WebDavLibrary internal constructor(
   }
 
   public companion object {
-
-    /** Folders kept in memory; the oldest visit is dropped past this. */
-    private const val LISTED_FOLDER_LIMIT = 64
 
     public fun normalizeBaseUrl(baseUrl: String): String {
       val trimmed = baseUrl.trim().trimEnd('/')

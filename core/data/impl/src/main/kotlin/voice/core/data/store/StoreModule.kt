@@ -216,6 +216,17 @@ public interface StoreModule {
 
   @Provides
   @SingleIn(AppScope::class)
+  @PlaybackModeStore
+  private fun playbackModes(factory: VoiceDataStoreFactory): DataStore<Map<String, Int>> {
+    return factory.create(
+      serializer = MapSerializer(String.serializer(), Int.serializer()),
+      fileName = "playbackModes",
+      defaultValue = emptyMap(),
+    )
+  }
+
+  @Provides
+  @SingleIn(AppScope::class)
   @AmountOfBatteryOptimizationRequestedStore
   private fun amountOfBatteryOptimizationsRequestedStore(factory: VoiceDataStoreFactory): DataStore<Int> {
     return factory.int("amountOfBatteryOptimizationsRequestedStore", 0)

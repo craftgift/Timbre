@@ -282,6 +282,7 @@ class PlayerControllerPlayPauseTest {
       PlayerController(
         context = mockk(),
         currentBookStoreId = currentBookStore,
+        playbackModes = MemoryDataStore(emptyMap<String, Int>()),
         contentRepo = contentRepo,
         mediaItemProvider = mediaItemProvider,
         onlinePlaybackCatalog = onlinePlaybackCatalog,

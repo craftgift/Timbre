@@ -320,7 +320,7 @@ class WebDavBrowseTimingRegressionDeviceTest {
     assertFalse(fixture.state().loading)
     assertNull(fixture.state().error)
     assertEquals(listOf("slow-child"), fixture.state().entries.map { it.name })
-    val _ = compose.onNodeWithText(fixture.subUrl).assertIsDisplayed()
+    val _ = compose.onNodeWithText("sub").assertIsDisplayed()
     val _ = compose.onNodeWithText("slow-child").assertIsDisplayed()
     fixture.assertNetworkScope()
   }
@@ -331,7 +331,7 @@ class WebDavBrowseTimingRegressionDeviceTest {
       assertFalse(fixture.state().loading)
       assertNull(fixture.state().error)
       assertEquals(listOf("slow-child"), fixture.state().entries.map { it.name })
-      val _ = compose.onNodeWithText(fixture.subUrl).assertIsDisplayed()
+      val _ = compose.onNodeWithText("sub").assertIsDisplayed()
       val _ = compose.onNodeWithText("slow-child").assertIsDisplayed()
     } else {
       val state = fixture.state()
@@ -339,7 +339,7 @@ class WebDavBrowseTimingRegressionDeviceTest {
       assertFalse(state.loading)
       assertEquals(WebDavBrowseError.Auth, state.error)
       assertTrue(state.entries.isEmpty(), "Failed navigation must not retain entries from another directory")
-      val _ = compose.onNodeWithText(fixture.subUrl).assertIsDisplayed()
+      val _ = compose.onNodeWithText("sub").assertIsDisplayed()
       val _ = compose.onNodeWithText(text(StringsR.string.webdav_error_auth)).assertIsDisplayed()
       assertFalse(exists(text(StringsR.string.webdav_error)))
       assertFalse(exists("slow-child"), "Failed navigation must not display stale entries")
@@ -355,7 +355,7 @@ class WebDavBrowseTimingRegressionDeviceTest {
     assertNull(state.error)
     val expected = if (current) listOf("parent-current.mp3", "sub") else listOf("sub")
     assertEquals(expected, state.entries.map { it.name }.sorted())
-    val _ = compose.onNodeWithText(fixture.rootUrl).assertIsDisplayed()
+    assertFalse(exists(fixture.rootUrl), "The server root title must not expose its URL")
     val _ = compose.onNodeWithText("sub").assertIsDisplayed()
     if (current) {
       val _ = compose.onNodeWithText("parent-current.mp3").assertIsDisplayed()

@@ -557,6 +557,32 @@ public class PodcastRepository internal constructor(
     return null
   }
 
+  /** Whether at least one stored episode of [feedId] ships a transcript file. */
+  internal suspend fun hasEpisodeTranscripts(feedId: String): Boolean {
+    return episodeStore.episodes(feedId).any { it.transcriptUrl.isNotBlank() }
+  }
+
+  /**
+   * Downloads the transcript of [episodeId] and returns its raw text
+   * (WebVTT or SRT). A missing episode, a missing transcript or a failed
+   * download all degrade to null: the subtitle panel shows "no subtitles"
+   * instead of an error.
+   */
+  internal suspend fun episodeTranscript(
+    feedId: String,
+    episodeId: String,
+  ): String? {
+    val episode = episodeStore.episodes(feedId).firstOrNull { it.id == episodeId }
+    val url = episode?.transcriptUrl?.takeIf { PodcastIds.isSupportedHttpUrl(it) } ?: return null
+    return try {
+      httpClient.fetchXml(url)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      null
+    }
+  }
+
   internal suspend fun ensurePendingFeedSubscribed(book: OnlineBook) {
     if (book.source != PODCAST_SOURCE) return
     if (feed(book.bookId) != null) return

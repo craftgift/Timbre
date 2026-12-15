@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.withLock
 import voice.core.analytics.api.Analytics
 import voice.core.data.BookId
 import voice.core.data.folders.RemoteBookSources
@@ -32,6 +33,8 @@ internal constructor(
   private val authorAudiobookFoldersStore: DataStore<Set<@JvmSuppressWildcards Uri>>,
   @BookshelfMigrationDoneStore
   private val bookshelfMigrationDoneStore: DataStore<Boolean>,
+  @LocalSaveGrantsStore
+  private val saveGrants: DataStore<Set<@JvmSuppressWildcards Uri>>,
   private val context: Context,
   private val cachedDocumentFileFactory: CachedDocumentFileFactory,
   private val analytics: Analytics,
@@ -113,16 +116,16 @@ internal constructor(
     type: FolderType,
   ) {
     analytics.event("add_folder", mapOf("type" to type.name))
-    try {
-      context.contentResolver.takePersistableUriPermission(
-        uri,
-        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-      )
-    } catch (_: SecurityException) {
-      Logger.w("Could not take uri permission for $uri")
-    }
-    dataStore(type).updateData {
-      it + uri
+    folderGrantMutex.withLock {
+      try {
+        context.contentResolver.takePersistableUriPermission(
+          uri,
+          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )
+      } catch (_: SecurityException) {
+        Logger.w("Could not take uri permission for $uri")
+      }
+      val _ = dataStore(type).updateData { it + uri }
     }
   }
 
@@ -131,18 +134,17 @@ internal constructor(
     folderType: FolderType,
   ) {
     analytics.event("remove_folder", mapOf("type" to folderType.name))
-    try {
-      context.contentResolver.releasePersistableUriPermission(
-        uri,
-        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-      )
-    } catch (_: SecurityException) {
-      // migrated child folders share the permission of their ancestor tree and
-      // therefore can't release it individually
-      Logger.w("Could not release uri permission for $uri")
-    }
-    dataStore(folderType).updateData { folders ->
-      folders - uri
+    folderGrantMutex.withLock {
+      if (uri !in dataStore(folderType).data.first()) return@withLock
+      val resolver = context.contentResolver
+      val readable = resolver.readableFolderGrants()
+      val grant = if (uri in readable) uri else uri.registrationGrant()
+      val _ = dataStore(folderType).updateData { it - uri }
+      if (grant in saveGrants.data.first()) return@withLock
+      if (FolderType.entries.any { type -> dataStore(type).data.first().any { grant.neededBy(it, readable) } }) {
+        return@withLock
+      }
+      resolver.releaseFolderGrant(grant)
     }
   }
 

@@ -31,6 +31,24 @@ class CloudDriveSessionViewModelTest {
   private val account = CloudDriveAccount("quark:1", "quark", "Reader", "encrypted")
 
   @Test
+  fun `failed account read can be retried without writing settings`() = runTest {
+    val dispatcher = UnconfinedTestDispatcher(testScheduler)
+    val model = CloudDriveSettingsViewModel(library, navigator, DispatcherProvider(dispatcher, dispatcher, dispatcher), Origin.Default)
+    every { library.accounts() } returns kotlinx.coroutines.flow.flow { throw java.io.IOException("unavailable") }
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
+      var initial = awaitItem()
+      while (!initial.storageUnavailable) initial = awaitItem()
+      every { library.accounts() } returns flowOf(listOf(account))
+      model.retryRead()
+      var restored = awaitItem()
+      while (restored.accounts.isEmpty()) restored = awaitItem()
+      assertEquals(false, restored.storageUnavailable)
+      assertEquals(listOf(account), restored.accounts)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
   fun `import without an account opens sign in and with an account opens browsing`() = runTest {
     val dispatcher = UnconfinedTestDispatcher(testScheduler)
     val model = CloudDriveSettingsViewModel(library, navigator, DispatcherProvider(dispatcher, dispatcher, dispatcher), Origin.Default)

@@ -10,6 +10,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ import voice.core.data.repo.BookRepository
 import voice.core.data.store.AutoRewindAmountStore
 import voice.core.data.store.BtSkipToChapterStore
 import voice.core.data.store.CurrentBookStore
+import voice.core.data.store.PlaybackModeStore
 import voice.core.data.store.SeekTimeStore
 import voice.core.logging.api.Logger
 import voice.core.online.OnlineChapterPrefetcher
@@ -34,6 +36,9 @@ import voice.core.online.OnlinePreloadSettingsStore
 import voice.core.online.OnlineUri
 import voice.core.online.ResolvedStream
 import voice.core.playback.misc.Decibel
+import voice.core.playback.applyPlaybackMode
+import voice.core.playback.toPlaybackMode
+import voice.core.playback.PlaybackMode
 import voice.core.playback.misc.VolumeGain
 import voice.core.playback.session.MediaId
 import voice.core.playback.session.MediaItemProvider
@@ -41,6 +46,7 @@ import voice.core.playback.session.OnlineHlsMediaSourceFactory
 import voice.core.playback.session.bookId
 import voice.core.playback.session.playbackItemForPosition
 import voice.core.playback.session.positionInMediaItem
+import voice.core.playback.session.playlistIdentity
 import voice.core.playback.session.realChapterId
 import voice.core.playback.session.toMediaIdOrNull
 import voice.core.sleeptimer.SleepTimer
@@ -71,6 +77,8 @@ class VoicePlayer(
   private val repo: BookRepository,
   @CurrentBookStore
   private val currentBookStoreId: DataStore<BookId?>,
+  @PlaybackModeStore
+  private val playbackModes: DataStore<Map<String, Int>>,
   @SeekTimeStore
   private val seekTimeStore: DataStore<Int>,
   @BtSkipToChapterStore
@@ -353,12 +361,30 @@ class VoicePlayer(
     player.addListener(hlsRebuildListener)
   }
 
-  fun forceSeekToNext() {
-    scope.launch {
+  private var nextChapterJob: Job? = null
+  private var nextChapterOrigin: Pair<BookId?, String?>? = null
+
+  private fun currentChapterOrigin() = player.currentMediaItem?.mediaId?.toMediaIdOrNull()?.let {
+    it.bookId to it.playlistIdentity()
+  }
+
+  fun forceSeekToNext() = seekNextChapter(endCurrentIfMissing = true)
+
+  private fun seekNextChapter(endCurrentIfMissing: Boolean) {
+    val origin = currentChapterOrigin()
+    if (nextChapterJob?.isActive == true && nextChapterOrigin == origin) return
+    nextChapterJob?.cancel()
+    nextChapterOrigin = origin
+    nextChapterJob = scope.launch {
+      if (currentChapterOrigin() != origin) return@launch
       val nextMediaItemIndex = player.nextMediaItemIndex.takeUnless { it == C.INDEX_UNSET }
       if (nextMediaItemIndex != null) {
         player.seekTo(nextMediaItemIndex, 0)
-      } else if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+      } else if (fetchNextOnlineChapter() || currentChapterOrigin() != origin) {
+        // Keep a paused player paused, and leave the current chapter untouched
+        // until the source has supplied its successor.
+        return@launch
+      } else if (endCurrentIfMissing && player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
         // there is no next chapter yet because the import hasn't stored it,
         // and the listener is playing. Ending the current chapter right away
         // makes the tap take effect instead of doing nothing while the rest
@@ -371,6 +397,42 @@ class VoicePlayer(
         }
       }
     }
+  }
+
+  private suspend fun fetchNextOnlineChapter(): Boolean {
+    val currentItem = player.currentMediaItem ?: return false
+    val mediaId = currentItem.mediaId.toMediaIdOrNull() ?: return false
+    val bookId = mediaId.bookId ?: return false
+    if (!onlinePlaybackCatalog.isOnlineBookId(bookId)) return false
+    val origin = bookId to mediaId.playlistIdentity()
+    if (!onlinePlaybackCatalog.supportsChapterPaging(bookId)) return false
+    if (currentChapterOrigin() != origin) return true
+    val chapterId = mediaId.realChapterId ?: return true
+    try {
+      onlinePlaybackCatalog.ensureChapterWindow(bookId, chapterId, force = true)
+      val book = onlinePlaybackCatalog.book(bookId) ?: return true
+      if (currentChapterOrigin() != origin) return true
+      val items = mediaItemProvider.playbackItems(book)
+      val tailIdentity = player.getMediaItemAt(player.mediaItemCount - 1).playlistIdentity()
+      val tail = items.indexOfFirst { it.playlistIdentity() == tailIdentity }
+      if (tail >= 0 && tail + 1 < items.size) {
+        player.addMediaItems(items.drop(tail + 1))
+      }
+      val next = player.nextMediaItemIndex
+      if (next != C.INDEX_UNSET) {
+        player.seekTo(next, 0)
+      } else {
+        // The window is exhausted for real (no further page, nothing appended):
+        // report the miss so the caller can fall back to its end-of-chapter
+        // handling instead of leaving the tap dead at the end of the book.
+        return false
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Logger.w(e, "Could not load the next chapter of $bookId")
+    }
+    return true
   }
 
   fun forceSeekToPrevious() {
@@ -416,11 +478,13 @@ class VoicePlayer(
 
   override fun seekToNext() {
     if (btSkipToChapter) {
-      super.seekToNext()
+      seekNextChapter(endCurrentIfMissing = false)
     } else {
       seekForward()
     }
   }
+
+  override fun seekToNextMediaItem() = seekNextChapter(endCurrentIfMissing = false)
 
   override fun seekBack() {
     scope.launch {
@@ -693,6 +757,12 @@ class VoicePlayer(
     // 调用方不该再设一次（那会把这里的组装取消掉）
     bookIdInPlayer = bookId
     setBookJob = scope.launch {
+      // 服务进程重启后从通知栏恢复播放不经过 PlayerController.playBook：
+      // 在装书点把这本书自己的播放模式（随机/循环）回放给底层播放器。
+      // 顺序执行（先于组装），避免和用户刚点的模式切换交叠出旧值覆盖。
+      val mode = playbackModes.data.first()[bookId.value]?.toPlaybackMode()
+        ?: PlaybackMode.Sequential
+      player.applyPlaybackMode(mode)
       try {
         // a failed assembly (book deleted, position no longer resolvable) must
         // not re-prepare the previous book's stale playlist, so the trailing

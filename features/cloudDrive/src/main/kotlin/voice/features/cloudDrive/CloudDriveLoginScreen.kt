@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnLayout
 import voice.core.common.rootGraphAs
 import voice.core.strings.R as StringsR
 
@@ -90,7 +91,14 @@ fun CloudDriveLoginScreen(
                 blockedChanged = { blocked = it },
                 failedChanged = { pageFailed = it },
               )
-              loadUrl(provider.loginUrl)
+              if (providerId == "baidu") {
+                doOnLayout {
+                  setInitialScale(baiduLoginScale(width, resources.displayMetrics.density))
+                  loadUrl(provider.loginUrl)
+                }
+              } else {
+                loadUrl(provider.loginUrl)
+              }
             }
           },
           onReset = null,
@@ -103,4 +111,10 @@ fun CloudDriveLoginScreen(
       }
     }
   }
+}
+
+// Baidu centers a fixed-width desktop dialog including the illustration beside the form.
+internal fun baiduLoginScale(widthPx: Int, density: Float): Int {
+  val dialogWidthCssPx = 760
+  return (100 * minOf(widthPx.toFloat() / dialogWidthCssPx, density)).toInt().coerceAtLeast(1)
 }

@@ -23,6 +23,20 @@ class ExtensionSourceBackendTest {
 
   private val pkg = InstalledExtensionPackage(manifest, installedAtMillis = 42L)
 
+  private val subtitlePkg = InstalledExtensionPackage(
+    manifest.copy(
+      sources = listOf(
+        voice.core.extension.engine.ExtensionSourceMeta(
+          id = "demo",
+          name = "演示源",
+          script = "demo.js",
+          capabilities = listOf(voice.core.extension.engine.ExtensionSourceMeta.CAP_SUBTITLES),
+        ),
+      ),
+    ),
+    installedAtMillis = 42L,
+  )
+
   private class RecordedEngine(val responses: Map<String, String>) {
     val paramsByStage = HashMap<String, String>()
 
@@ -40,6 +54,7 @@ class ExtensionSourceBackendTest {
   private fun backendWith(
     responses: Map<String, String>,
     recorded: RecordedEngine,
+    pkg: InstalledExtensionPackage = this.pkg,
   ): ExtensionSourceBackend {
     val engineProvider = mockk<ExtensionEngineProvider>()
     coEvery { engineProvider.useEngine<Any>(any(), any()) } coAnswers {
@@ -52,11 +67,116 @@ class ExtensionSourceBackendTest {
   }
 
   @Test
+  fun subtitlesRequireManifestCapability() = runTest {
+    val recorded = RecordedEngine(emptyMap())
+    val backend = backendWith(recorded.responses, recorded)
+    assertFalse(backend.subtitlesSupported("jdr:demo", "b1"))
+    assertEquals(emptyList(), backend.subtitles("jdr:demo", "b1", "c1"))
+    assertTrue(recorded.paramsByStage.isEmpty())
+  }
+
+  @Test
+  fun subtitlesParseCuesAndFillMissingEnds() = runTest {
+    val recorded = RecordedEngine(
+      mapOf(
+        "subtitles" to
+          """[{"start":1000,"text":"你好"},{"start":3000,"end":5000,"text":"世界"},
+              {"start":6000,"text":"尾声"}]""",
+      ),
+    )
+    val backend = backendWith(recorded.responses, recorded, subtitlePkg)
+    assertTrue(backend.subtitlesSupported("jdr:demo", "b1"))
+
+    val cues = backend.subtitles("jdr:demo", "b1", "c1")
+
+    assertEquals(
+      listOf(
+        voice.core.online.OnlineSubtitleCue(1_000, 3_000, "你好"),
+        voice.core.online.OnlineSubtitleCue(3_000, 5_000, "世界"),
+        voice.core.online.OnlineSubtitleCue(6_000, 10_000, "尾声"),
+      ),
+      cues,
+    )
+    val params = recorded.paramsByStage.getValue("subtitles")
+    assertTrue(params.contains("\"chapterId\":\"c1\""), params)
+    assertTrue(params.contains("\"bookId\":\"b1\""), params)
+  }
+
+  @Test
   fun handlesOnlyJdrSources() {
     val backend = backendWith(emptyMap(), RecordedEngine(emptyMap()))
     assertTrue(backend.handles("jdr:demo"))
     assertFalse(backend.handles("A"))
     assertFalse(backend.handles("server:B"))
+  }
+
+  @Test
+  fun chapterPagingOptionsUseManifestOrLegacyDefaults() = runTest {
+    val recorded = RecordedEngine(emptyMap())
+    val defaults = voice.core.online.OnlineChapterPagingOptions(30, 5)
+    assertEquals(defaults, backendWith(recorded.responses, recorded).chapterPagingOptions("jdr:demo"))
+    val configured = pkg.copy(manifest = manifest.copy(sources = listOf(
+      manifest.sources.single().copy(
+        capabilities = listOf(voice.core.extension.engine.ExtensionSourceMeta.CAP_CHAPTER_PAGING),
+        chapterPagingOptions = voice.core.extension.engine.ExtensionChapterPagingOptions(1, 0),
+      ),
+    )))
+    val backend = backendWith(recorded.responses, recorded, configured)
+    assertEquals(voice.core.online.OnlineChapterPagingOptions(1, 0), backend.chapterPagingOptions("jdr:demo"))
+    assertEquals(defaults, backend.chapterPagingOptions("jdr:missing"))
+  }
+
+  @Test
+  fun chapterPagingIsOptInAndForwardsCursorAndExtras() = runTest {
+    val recorded = RecordedEngine(mapOf(
+      "search" to """[{"id":"b","bookTitle":"Book","cursor":"searchOnly","album":"test"}]""",
+      "chapters" to """{"items":[{"id":"c","title":"Track","mediaMid":"media","anchor":"Singer","cover":"https://cdn.example.com/c.jpg"}],"nextCursor":"next"}""",
+      "audio" to """"https://cdn.example.com/c.mp3"""",
+    ))
+    val pagingPkg = pkg.copy(manifest = manifest.copy(sources = listOf(
+      manifest.sources.single().copy(capabilities = listOf(voice.core.extension.engine.ExtensionSourceMeta.CAP_CHAPTER_PAGING)),
+    )))
+    val backend = backendWith(recorded.responses, recorded, pagingPkg)
+    assertTrue(backend.supportsChapterPaging("jdr:demo"))
+    assertEquals(1, backend.search("jdr:demo", "Book").size)
+    assertEquals(1, backend.chapterPage("jdr:demo", "b", 1, 30, null).items.size)
+    val first = recorded.paramsByStage.getValue("chapters")
+    assertTrue(first.contains("\"album\":\"test\""), first)
+    assertFalse(first.contains("\"cursor\""), first)
+    val result = backend.chapterPage("jdr:demo", "b", 2, 30, "opaque")
+    assertEquals("next", result.nextCursor)
+    assertEquals(31, result.items.single().order)
+    assertEquals("Singer", result.items.single().artist)
+    assertEquals("https://cdn.example.com/c.jpg", result.items.single().cover)
+    assertTrue(recorded.paramsByStage.getValue("chapters").contains("\"cursor\":\"opaque\""))
+    val _ = backend.resolveDirectUrl("jdr:demo", "b", "c")
+    assertTrue(recorded.paramsByStage.getValue("audio").contains("media"))
+  }
+
+  @Test
+  fun capturedTrackRetainsAudioAndSubtitleExtrasAcrossChapterRefresh() = runTest {
+    val responses = mutableMapOf(
+      "chapters" to """[{"id":"c","title":"Track","artist":"A","mediaMid":"original"}]""",
+      "audio" to """"https://cdn.example.com/c.mp3"""",
+      "subtitles" to """[{"start":0,"text":"line"}]""",
+    )
+    val recorded = RecordedEngine(responses)
+    val backend = backendWith(responses, recorded, subtitlePkg)
+    val chapter = backend.chapters("jdr:demo", "b").single()
+    assertEquals("A", chapter.artist)
+    assertEquals("", chapter.cover)
+    val captured = backend.captureTrack("jdr:demo", "b", "c", 9)
+    responses["chapters"] = """[{"id":"c","title":"Track","mediaMid":"updated"}]"""
+    assertEquals("", backend.chapters("jdr:demo", "b").single().artist)
+
+    assertEquals("https://cdn.example.com/c.mp3", captured.audio()?.url)
+    assertEquals("line", captured.subtitles().single().text)
+    for (stage in listOf("audio", "subtitles")) {
+      assertTrue(recorded.paramsByStage.getValue(stage).contains("\"mediaMid\":\"original\""))
+    }
+    assertTrue(recorded.paramsByStage.getValue("audio").contains("\"order\":9"))
+    val _ = backend.resolveDirectUrl("jdr:demo", "b", "c")
+    assertTrue(recorded.paramsByStage.getValue("audio").contains("\"mediaMid\":\"updated\""))
   }
 
   @Test

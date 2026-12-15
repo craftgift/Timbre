@@ -15,6 +15,7 @@ dependencies {
   implementation(libs.appCompat)
   implementation(libs.androidxCore)
   implementation(libs.serialization.json)
+  implementation(libs.coroutines.core)
 
   // https://issuetracker.google.com/issues/209688774
   api(libs.compose.runtime)

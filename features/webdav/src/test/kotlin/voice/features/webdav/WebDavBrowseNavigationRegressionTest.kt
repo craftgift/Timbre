@@ -45,8 +45,8 @@ class WebDavBrowseNavigationRegressionTest {
   init {
     every { library.bookSources() } returns flowOf(emptyList())
     coEvery { library.server(SERVER_ID) } returns WebDavServer(SERVER_ID, "NAS", ROOT, "reader", "encrypted")
-    coEvery { library.list(SERVER_ID, "$ROOT/") } returns listOf(sub)
-    coEvery { library.list(SERVER_ID, "${sub.url}/") } returns listOf(slow)
+    coEvery { library.list(SERVER_ID, "$ROOT/", any()) } returns listOf(sub)
+    coEvery { library.list(SERVER_ID, "${sub.url}/", any()) } returns listOf(slow)
   }
 
   @Test
@@ -62,7 +62,7 @@ class WebDavBrowseNavigationRegressionTest {
   @Test
   fun ui06_parentAtConfiguredRootCannotBrowseOutsideCredentialScope() = runTest {
     val parent = ROOT.substringBeforeLast('/')
-    coEvery { library.list(SERVER_ID, "$parent/") } returns listOf(resource("$parent/private", "private"))
+    coEvery { library.list(SERVER_ID, "$parent/", any()) } returns listOf(resource("$parent/private", "private"))
     val viewModel = model()
     val states = backgroundScope.launchMolecule(RecompositionMode.Immediate) { viewModel.viewState() }
     states.test {
@@ -73,7 +73,7 @@ class WebDavBrowseNavigationRegressionTest {
       viewModel.up()
       testScheduler.runCurrent()
 
-      coVerify(exactly = 0) { val _ = library.list(SERVER_ID, "$parent/") }
+      coVerify(exactly = 0) { val _ = library.list(SERVER_ID, "$parent/", any()) }
       assertEquals(ROOT, states.value.path, "The last parent navigation escaped the configured server base")
       assertEquals(listOf(sub.url), states.value.entries.map { it.url })
       assertNull(states.value.error)
@@ -93,8 +93,8 @@ class WebDavBrowseNavigationRegressionTest {
       val parent = awaitState { !it.loading && it.path == ROOT }
       assertEquals(listOf(sub.url), parent.entries.map { it.url })
       assertNull(parent.error)
-      coVerify(exactly = 2) { val _ = library.list(SERVER_ID, "$ROOT/") }
-      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/") }
+      coVerify(exactly = 2) { val _ = library.list(SERVER_ID, "$ROOT/", any()) }
+      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/", any()) }
       cancelAndIgnoreRemainingEvents()
     }
   }
@@ -104,14 +104,14 @@ class WebDavBrowseNavigationRegressionTest {
     val viewModel = model(autoStart = false)
     testScheduler.runCurrent()
     coVerify(exactly = 0) { val _ = library.server(any()) }
-    coVerify(exactly = 0) { val _ = library.list(any(), any()) }
+      coVerify(exactly = 0) { val _ = library.list(any(), any(), any()) }
     viewModel.start(sub.url)
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { viewModel.viewState() }.test {
       assertEquals(sub.url, awaitState { !it.loading }.path)
       viewModel.start(null)
       testScheduler.runCurrent()
-      coVerify(exactly = 0) { val _ = library.list(SERVER_ID, "$ROOT/") }
-      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/") }
+      coVerify(exactly = 0) { val _ = library.list(SERVER_ID, "$ROOT/", any()) }
+      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/", any()) }
       cancelAndIgnoreRemainingEvents()
     }
   }
@@ -121,8 +121,8 @@ class WebDavBrowseNavigationRegressionTest {
     val viewModel = model(folderUrl = "${sub.url}/chapter.mp3")
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { viewModel.viewState() }.test {
       assertEquals(sub.url, awaitState { !it.loading }.path)
-      coVerify(exactly = 0) { val _ = library.list(SERVER_ID, "$ROOT/") }
-      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/") }
+      coVerify(exactly = 0) { val _ = library.list(SERVER_ID, "$ROOT/", any()) }
+      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/", any()) }
       cancelAndIgnoreRemainingEvents()
     }
   }
@@ -144,14 +144,14 @@ class WebDavBrowseNavigationRegressionTest {
     val folder = "$ROOT/collection.mp3"
     every { library.bookSources() } returns
       flowOf(listOf(WebDavBookSource(SERVER_ID, folder, "collection.mp3", mode, isDirectory = isDirectory)))
-    coEvery { library.list(SERVER_ID, "$folder/") } returns listOf(resource("$folder/child", "child"))
+    coEvery { library.list(SERVER_ID, "$folder/", any()) } returns listOf(resource("$folder/child", "child"))
     val viewModel = model(folderUrl = folder)
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { viewModel.viewState() }.test {
       val state = awaitState { !it.loading }
       assertEquals(folder, state.path)
       assertEquals(listOf("$folder/child"), state.entries.map { it.url })
-      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "$folder/") }
-      coVerify(exactly = 0) { val _ = library.list(SERVER_ID, "$ROOT/") }
+      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "$folder/", any()) }
+      coVerify(exactly = 0) { val _ = library.list(SERVER_ID, "$ROOT/", any()) }
       cancelAndIgnoreRemainingEvents()
     }
   }
@@ -163,7 +163,7 @@ class WebDavBrowseNavigationRegressionTest {
     val viewModel = model(folderUrl = file)
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { viewModel.viewState() }.test {
       assertEquals(sub.url, awaitState { !it.loading }.path)
-      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/") }
+      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/", any()) }
       cancelAndIgnoreRemainingEvents()
     }
   }
@@ -172,7 +172,7 @@ class WebDavBrowseNavigationRegressionTest {
   fun `stop and restart pending child reloads child without old entries or late response`() = runTest {
     val oldResponse = CompletableDeferred<List<WebDavResource>>()
     var requests = 0
-    coEvery { library.list(SERVER_ID, "${sub.url}/") } coAnswers {
+    coEvery { library.list(SERVER_ID, "${sub.url}/", any()) } coAnswers {
       if (++requests == 1) withContext(NonCancellable) { oldResponse.await() } else listOf(slow)
     }
     val viewModel = model()
@@ -190,8 +190,8 @@ class WebDavBrowseNavigationRegressionTest {
       oldResponse.complete(listOf(resource("${sub.url}/obsolete", "obsolete")))
       testScheduler.runCurrent()
       assertEquals(listOf(slow.url), states.value.entries.map { it.url })
-      coVerify(exactly = 2) { val _ = library.list(SERVER_ID, "${sub.url}/") }
-      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "$ROOT/") }
+      coVerify(exactly = 2) { val _ = library.list(SERVER_ID, "${sub.url}/", any()) }
+      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "$ROOT/", any()) }
       cancelAndIgnoreRemainingEvents()
     }
   }
@@ -215,13 +215,13 @@ class WebDavBrowseNavigationRegressionTest {
       testScheduler.runCurrent()
       assertEquals("NAS", states.value.serverName)
       coVerify(exactly = 2) { val _ = library.server(SERVER_ID) }
-      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/") }
+      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/", true) }
       cancelAndIgnoreRemainingEvents()
     }
   }
 
   @Test
-  fun `stop and restart completed child preserves loaded state without another request`() = runTest {
+  fun `stop and restart completed child refreshes its remote listing`() = runTest {
     val viewModel = model()
     val states = backgroundScope.launchMolecule(RecompositionMode.Immediate) { viewModel.viewState() }
     states.test {
@@ -231,7 +231,7 @@ class WebDavBrowseNavigationRegressionTest {
       viewModel.start(null)
       testScheduler.runCurrent()
       assertEquals(child, states.value)
-      coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "${sub.url}/") }
+      coVerify(exactly = 2) { val _ = library.list(SERVER_ID, "${sub.url}/", any()) }
       cancelAndIgnoreRemainingEvents()
     }
   }
@@ -239,7 +239,7 @@ class WebDavBrowseNavigationRegressionTest {
   private suspend fun TestScope.assertParentNavigationWins(fail: Boolean) {
     val response = CompletableDeferred<List<WebDavResource>>()
     var started = false
-    coEvery { library.list(SERVER_ID, "${slow.url}/") } coAnswers {
+    coEvery { library.list(SERVER_ID, "${slow.url}/", any()) } coAnswers {
       started = true
       withContext(NonCancellable) { response.await() }
     }
@@ -271,8 +271,8 @@ class WebDavBrowseNavigationRegressionTest {
         assertNull(latest.error, "The old child failure replaced a newer successful parent listing")
         assertFalse(latest.loading)
         assertEquals(listOf(slow.url), latest.entries.map { it.url })
-        coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "$ROOT/") }
-        coVerify(exactly = 2) { val _ = library.list(SERVER_ID, "${sub.url}/") }
+        coVerify(exactly = 1) { val _ = library.list(SERVER_ID, "$ROOT/", any()) }
+        coVerify(exactly = 2) { val _ = library.list(SERVER_ID, "${sub.url}/", any()) }
       } finally {
         response.complete(emptyList())
         testScheduler.runCurrent()

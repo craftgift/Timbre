@@ -1,0 +1,12 @@
+{
+  "id": "org.example.sdk.live",
+  "name": "SDK 直播示例",
+  "version": "1.0.0",
+  "sources": [{
+    "id": "sdk-live",
+    "name": "SDK 直播电台",
+    "description": "演示直播时长和 HLS 地址，播放列表为占位。",
+    "script": "source.js",
+    "capabilities": ["search", "chapters", "audio"]
+  }]
+}

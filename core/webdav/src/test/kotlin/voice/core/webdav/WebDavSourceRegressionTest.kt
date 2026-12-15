@@ -1,4 +1,4 @@
-﻿package voice.core.webdav
+package voice.core.webdav
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
@@ -32,6 +32,23 @@ class WebDavSourceRegressionTest {
   @After
   fun tearDown() {
     fixture.close()
+  }
+
+  @Test
+  fun serverReadFailureRetriesWithoutCrashingBackgroundCollector() = runTest {
+    var attempts = 0
+    val store = object : androidx.datastore.core.DataStore<List<WebDavServer>> by fixture.servers {
+      override val data = kotlinx.coroutines.flow.flow<List<WebDavServer>> {
+        attempts++
+        if (attempts == 1) throw java.io.IOException("temporary read failure")
+        emit(listOf(fixture.config))
+      }
+    }
+    val _ = WebDavCredentialResolver(store, fixture.secrets, backgroundScope)
+    testScheduler.runCurrent()
+    assertEquals(1, attempts)
+    testScheduler.advanceTimeBy(1_001)
+    assertEquals(2, attempts)
   }
 
   @Test

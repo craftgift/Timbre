@@ -1,0 +1,18 @@
+{
+  "$schema": "./schemas/manifest.schema.json",
+  "id": "com.example.mysource",
+  "name": "我的接口源",
+  "version": "1.0.0",
+  "author": "you",
+  "description": "一句话描述",
+  "allowInsecure": false,
+  "sources": [
+    {
+      "id": "mysource",
+      "name": "我的源",
+      "script": "yoursource.js",
+      "capabilities": ["search", "chapters", "audio", "login"],
+      "recommenderConfig": "yourrank.json"
+    }
+  ]
+}

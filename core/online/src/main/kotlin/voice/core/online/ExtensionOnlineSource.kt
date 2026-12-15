@@ -48,6 +48,21 @@ public interface ExtensionOnlineSource {
     bookId: String,
   ): List<OnlineChapter>
 
+  /** Opt-in; legacy sources continue returning their complete chapter list. */
+  public suspend fun supportsChapterPaging(source: String): Boolean = false
+
+  /** Defaults preserve existing paging sources; zero distance disables automatic prefetch. */
+  public suspend fun chapterPagingOptions(source: String): OnlineChapterPagingOptions = OnlineChapterPagingOptions()
+
+  /** Pages are one-based; cursor is opaque and null on the first request. */
+  public suspend fun chapterPage(
+    source: String,
+    bookId: String,
+    page: Int,
+    size: Int,
+    cursor: String? = null,
+  ): OnlineChapterPage = OnlineChapterPage(chapters(source, bookId))
+
   /**
    * Explicitly refreshes the chapter list from remote storage when the user
    * requests updated chapters. Defaults to [chapters] for backends that already fetch fresh state.
@@ -74,8 +89,38 @@ public interface ExtensionOnlineSource {
     order: Int? = null,
   ): ResolvedStream?
 
+  /** Capture volatile resolution parameters before a folder picker can outlive the chapter window. */
+  public fun captureTrack(
+    source: String,
+    bookId: String,
+    chapterId: String,
+    order: Int?,
+  ): OnlineTrackSource = OnlineTrackSource(
+    audio = { resolveDirectUrl(source, bookId, chapterId, order) },
+    subtitles = { subtitles(source, bookId, chapterId) },
+  )
+
   /** Whether this backend lets users reorder its recommendation slots. */
   public suspend fun supportsDiscoverGroupOrdering(source: String): Boolean = false
+
+  /**
+   * Whether [source] can provide subtitle/transcript text for [bookId].
+   * Capability detection lives here so the playback screen can hide its
+   * subtitle entry entirely for sources without subtitles. Defaults to
+   * false, which keeps every backend that predates subtitles unchanged.
+   */
+  public suspend fun subtitlesSupported(source: String, bookId: String): Boolean = false
+
+  /**
+   * Subtitle cues of one chapter, relative to the chapter start, in ms.
+   * Returns an empty list when the chapter has no subtitles (which must not
+   * flip [subtitlesSupported], an album may mix subtitled and plain episodes).
+   */
+  public suspend fun subtitles(
+    source: String,
+    bookId: String,
+    chapterId: String,
+  ): List<OnlineSubtitleCue> = emptyList()
 
   /**
    * Whether this backend lets the user choose the chapter order of [bookId].

@@ -7,13 +7,12 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,14 +31,9 @@ public class CloudDriveLibrary(
   private val accountLocks = ConcurrentHashMap<String, Mutex>()
   private val streamCache = LinkedHashMap<String, CachedStream>()
   private val lastMappingRefreshNanos = ConcurrentHashMap<Pair<String, String>, Long>()
-
-  /** Folders kept in memory; the least recently used one is dropped past this. */
-  private val listedFolders = object : LinkedHashMap<String, List<CloudDriveEntry>>(16, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<CloudDriveEntry>>): Boolean {
-      return size > LISTED_FOLDER_LIMIT
-    }
-  }
-  private val listedFolderGate = Mutex()
+  private val mappingRefreshGate = Mutex()
+  private val sessions = ConcurrentHashMap<String, Any>()
+  private val listedFolders = FolderListingCache()
 
   public fun accounts(): Flow<List<CloudDriveAccount>> = store.data
     .map { state -> state.accounts.filter { it.encryptedCookie.isNotEmpty() } }.distinctUntilChanged()
@@ -56,34 +50,35 @@ public class CloudDriveLibrary(
    * Already-indexed directories skip repeated refreshes within [MAPPING_REFRESH_TTL_NANOS]
    * unless [force] is true.
    */
-  public suspend fun refreshMappedFolders(force: Boolean = false): Unit = coroutineScope {
+  public suspend fun refreshMappedFolders(force: Boolean = false): Unit = mappingRefreshGate.withLock {
     val state = store.data.first()
     val activeAccountIds = state.accounts
       .asSequence()
       .filter { it.encryptedCookie.isNotEmpty() }
       .mapTo(hashSetOf()) { it.id }
     val now = System.nanoTime()
-    val mappingsToRefresh = state.directoryMappings().filter { mapping ->
-      if (mapping.accountId !in activeAccountIds) return@filter false
-      if (force) return@filter true
+    val pending = state.directoryMappings().filterTo(ArrayDeque()) { mapping ->
+      if (mapping.accountId !in activeAccountIds) return@filterTo false
+      if (force) return@filterTo true
       val last = lastMappingRefreshNanos[mapping.accountId to mapping.entry.id]
       last == null || now - last >= MAPPING_REFRESH_TTL_NANOS
     }
-    if (mappingsToRefresh.isEmpty()) return@coroutineScope
-    mappingsToRefresh.map { mapping ->
-      async {
-        try {
-          // a refresh must always re-walk the drive; the listing cache only
-          // serves the back-and-forth of the browse screen
-          val _ = browse(mapping.accountId, mapping.entry.id, refresh = true)
-          lastMappingRefreshNanos[mapping.accountId to mapping.entry.id] = System.nanoTime()
-        } catch (cancelled: CancellationException) {
-          throw cancelled
-        } catch (_: Exception) {
-          // Keep cached folder index intact when offline or expired.
+    coroutineScope {
+      repeat(minOf(MAX_REFRESH_WORKERS, pending.size)) {
+        launch {
+          while (true) {
+            val mapping = synchronized(pending) { pending.removeFirstOrNull() } ?: break
+            try {
+              val _ = browseFolder(mapping.accountId, mapping.entry.id, refresh = true, mapped = true)
+            } catch (cancelled: CancellationException) {
+              throw cancelled
+            } catch (_: Exception) {
+              // Keep cached folder index intact when offline or expired.
+            }
+          }
         }
       }
-    }.awaitAll()
+    }
   }
 
   public suspend fun mapFolder(
@@ -212,8 +207,7 @@ public class CloudDriveLibrary(
           },
         )
       }
-      synchronized(streamCache) { streamCache.clear() }
-      lastMappingRefreshNanos.keys.removeAll { it.first == account.id }
+      invalidateSession(providerId)
     }
     account
   }
@@ -229,36 +223,47 @@ public class CloudDriveLibrary(
           folderChildren = state.folderChildren.filterKeys { CloudDriveUri.parse(Uri.parse(it))?.accountId != accountId },
         )
       }
-      synchronized(streamCache) { streamCache.clear() }
-      lastMappingRefreshNanos.keys.removeAll { it.first == accountId }
+      invalidateSession(accountId.substringBefore(':'))
     }
   }
 
-  /**
-   * Lists [folderId], reusing a listing taken earlier in this process.
-   *
-   * A folder with thousands of entries costs one network walk per visit, and
-   * coming back to it is the common case. Nothing is written to disk: closing
-   * the app drops the whole cache. Pass [refresh] when the user asked to try
-   * again so the next visit sees whatever changed on the drive.
-   */
+  // Called under the provider lock. Login also revokes the provider's previous account.
+  private fun invalidateSession(providerId: String) {
+    sessions.remove(providerId)
+    synchronized(streamCache) { streamCache.clear() }
+    listedFolders.invalidate(providerId)
+    lastMappingRefreshNanos.keys.removeAll { it.first.substringBefore(':') == providerId }
+  }
+
+  /** Reuse a recent listing for back navigation unless [refresh] requests a network walk. */
   public suspend fun browse(
     accountId: String,
     folderId: String,
     refresh: Boolean = false,
+  ): List<CloudDriveEntry> = browseFolder(accountId, folderId, refresh, mapped = false)
+
+  private suspend fun browseFolder(
+    accountId: String,
+    folderId: String,
+    refresh: Boolean,
+    mapped: Boolean,
   ): List<CloudDriveEntry> = withContext(Dispatchers.IO) {
-    val key = "$accountId|$folderId"
-    if (!refresh) {
-      listedFolderGate.withLock { listedFolders[key] }?.let { return@withContext it }
+    val key = accountId to folderId
+    val (account, session) = accountLock(accountId).withLock {
+      val current = account(accountId)
+      if (current.encryptedCookie.isEmpty()) throw CloudDriveAuthenticationException()
+      if (!refresh) listedFolders.get(key)?.let { return@withContext it }
+      current to sessions.computeIfAbsent(current.providerId) { Any() }
     }
-    listedFolderGate.withLock { listedFolders.remove(key) }
-    val account = accountLock(accountId).withLock { account(accountId) }
     // The listing is a long network walk. Holding the account lock for it would
     // stall playback, which resolves through the same lock.
     val listing = provider(account.providerId).list(cookie(account), folderId)
     val entries = listing.entries.distinctBy { it.id }
     accountLock(accountId).withLock {
+      // Cookie rotation within a session is fine. A fresh login, even with the same cookie, is not.
+      if (sessions[account.providerId] !== session) throw CloudDriveAuthenticationException()
       store.updateData { state ->
+        if (state.accounts.none { it.id == accountId && it.encryptedCookie.isNotEmpty() }) throw CloudDriveAuthenticationException()
         val metadata = entries.associateBy { CloudDriveUri.create(account.providerId, accountId, it.id).toString() }
         val parentKey = CloudDriveUri.create(account.providerId, accountId, folderId).toString()
         state
@@ -266,8 +271,9 @@ public class CloudDriveLibrary(
           .withFolderChildren(parentKey, entries.filter { it.isDirectory }.map { it.id })
       }
       refreshCookie(account, listing.refreshedCookie)
+      listedFolders.put(key, entries)
+      if (mapped) lastMappingRefreshNanos[key] = System.nanoTime()
     }
-    listedFolderGate.withLock { listedFolders[key] = entries }
     entries
   }
 
@@ -347,8 +353,7 @@ public class CloudDriveLibrary(
   private companion object {
     const val STREAM_TTL_NANOS = 120_000_000_000L
 
-    /** Folders kept in memory; the least recently used one is dropped past this. */
-    const val LISTED_FOLDER_LIMIT = 64
+    const val MAX_REFRESH_WORKERS = 4
 
     /** Guards [folderPath] against a cycle a corrupted store could contain. */
     const val MAX_FOLDER_DEPTH = 64
@@ -392,6 +397,41 @@ public class CloudDriveLibrary(
       folderChildren + (parentKey to childDirectoryIds)
     }
     return copy(folderChildren = updated)
+  }
+}
+
+/** Bound both the number of folders and the total size of large audio listings. */
+internal class FolderListingCache(
+  private val maxEntries: Int = 20_000,
+  private val nanoTime: () -> Long = System::nanoTime,
+) {
+  private class Listing(val createdAt: Long, val entries: List<CloudDriveEntry>)
+  private val folders = LinkedHashMap<Pair<String, String>, Listing>(16, 0.75f, true)
+
+  @Synchronized
+  fun get(key: Pair<String, String>): List<CloudDriveEntry>? {
+    val listing = folders[key] ?: return null
+    if (nanoTime() - listing.createdAt < 60_000_000_000L) return listing.entries
+    folders.remove(key)
+    return null
+  }
+
+  @Synchronized
+  fun put(key: Pair<String, String>, entries: List<CloudDriveEntry>) {
+    folders.remove(key)
+    if (entries.size > maxEntries) return
+    folders[key] = Listing(nanoTime(), entries)
+    var total = folders.values.sumOf { it.entries.size }
+    val oldest = folders.values.iterator()
+    while (folders.size > 64 || total > maxEntries) {
+      total -= oldest.next().entries.size
+      oldest.remove()
+    }
+  }
+
+  @Synchronized
+  fun invalidate(providerId: String) {
+    folders.keys.removeAll { it.first.substringBefore(':') == providerId }
   }
 }
 

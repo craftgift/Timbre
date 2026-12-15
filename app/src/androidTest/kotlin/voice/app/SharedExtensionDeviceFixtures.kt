@@ -22,7 +22,9 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import voice.core.common.DispatcherProvider
+import voice.core.extension.ExtensionAuthService
 import voice.core.extension.ExtensionEngineProvider
+import voice.core.extension.ExtensionSessionStore
 import voice.core.extension.ExtensionSourceBackend
 import voice.core.extension.engine.JsSourceEngine
 import voice.core.online.ExtensionOnlineSource
@@ -60,11 +62,14 @@ internal class SharedExtensionDeviceFixtures(language: String) : Closeable {
   private val chaptersDirectory = File(extension.caseDirectory, "shared-chapters")
   val chapters = OnlineChapterStore(chaptersDirectory)
   private val covers = OnlineCoverStore(File(extension.caseDirectory, "shared-covers"))
-  val provider = ExtensionEngineProvider(manager)
+  val provider = ExtensionEngineProvider(manager, extension.session)
   private var preparedEngine: JsSourceEngine? = null
   val service = service(ExtensionSourceBackend(provider, manager))
   private val navigator = Navigator()
-  val listener = ExtensionsViewModel(manager, DispatcherProvider(), navigator, Origin.Default)
+  private val auth = ExtensionAuthService::class.java
+    .getDeclaredConstructor(ExtensionEngineProvider::class.java, ExtensionSessionStore::class.java)
+    .apply { isAccessible = true }.newInstance(provider, extension.session)
+  val listener = ExtensionsViewModel(manager, auth, DispatcherProvider(), navigator, Origin.Default)
   private val evidence = File(target.filesDir, "audit-evidence/shared-extension/${extension.caseDirectory.name}")
 
   init {
@@ -109,7 +114,7 @@ internal class SharedExtensionDeviceFixtures(language: String) : Closeable {
     return book
   }
 
-  fun freshService(): OnlineSourceService = service(ExtensionSourceBackend(ExtensionEngineProvider(manager), manager))
+  fun freshService(): OnlineSourceService = service(ExtensionSourceBackend(ExtensionEngineProvider(manager, extension.session), manager))
 
   fun shelfOnDisk(): List<OnlineBook> = json.decodeFromString(ListSerializer(OnlineBook.serializer()), booksFile.readText())
 

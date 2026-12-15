@@ -207,7 +207,6 @@ internal fun ShelfAddBooksDialog(
                   model = book.cover,
                   contentDescription = null,
                   modifier = Modifier.size(48.dp).clip(MaterialTheme.shapes.medium),
-                  placeholder = painterResource(coverPlaceholder(id)),
                   error = painterResource(coverPlaceholder(id)),
                   contentScale = ContentScale.Crop,
                 )

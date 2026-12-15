@@ -1,0 +1,12 @@
+<resources>
+    <string name="save_action_saved">已收藏到「%1$s」</string>
+    <string name="save_action_partial">音频已收藏，部分歌词或封面未能保存</string>
+    <string name="save_action_conflict">《%1$s》已有同名文件，未覆盖</string>
+    <string name="save_action_selected">收藏文件夹已设为「%1$s」。</string>
+    <string name="save_action_running">这首歌正在收藏中。</string>
+    <string name="save_action_unsupported">当前音频或目标位置不支持收藏。</string>
+    <string name="save_action_unwritable">无法写入此文件夹，请长按收藏按钮重新选择。</string>
+    <string name="save_action_unavailable">当前音频暂不可用，请重试。</string>
+    <string name="save_action_picker_missing">系统没有可用的文件夹选择器。</string>
+    <string name="save_action_failed">收藏失败，请重试。</string>
+</resources>

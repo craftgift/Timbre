@@ -28,6 +28,8 @@
     <item quantity="other">Remove %d items</item>
   </plurals>
   <string name="shelf_cloud_subtitle">Cloud folder</string>
+  <string name="shelf_removal_report">Removed %1$d, failed to remove %2$d. Try again.</string>
+  <string name="shelf_removal_cover_error">Removed %1$d, failed to remove %2$d. Couldn’t clear old covers.</string>
   <string name="shelf_cloud_edit_cover">Change cover</string>
   <string name="shelf_cloud_name_readonly">The name comes from the cloud drive and can’t be changed here.</string>
   <string name="shelf_cloud_unsupported_organize">Cloud folders can’t take shelf books</string>

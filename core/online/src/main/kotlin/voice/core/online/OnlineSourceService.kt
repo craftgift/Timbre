@@ -105,6 +105,11 @@ public class OnlineSourceService @Inject internal constructor(
       return size > 24
     }
   }
+  private data class ChapterPagingSession(val page: Int, val cursor: String?, val chapters: List<OnlineChapter>)
+  private val chapterRequests = ChapterWindowRequests()
+  private val chapterPagingSessions = object : LinkedHashMap<String, ChapterPagingSession>(0, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ChapterPagingSession>): Boolean = size > 24
+  }
 
   /** Emits whether the online source is configured and switched on. */
   public val enabledFlow: Flow<Boolean> = enabledStore.data
@@ -127,6 +132,14 @@ public class OnlineSourceService @Inject internal constructor(
 
   private fun extensionBackendFor(source: String): ExtensionOnlineSource? {
     return extensionSources.firstOrNull { it.handles(source) }
+  }
+
+  internal fun captureTrack(ref: OnlineChapterRef, order: Int?): OnlineTrackSource {
+    return extensionBackendFor(ref.source)?.captureTrack(ref.source, ref.bookId, ref.chapterId, order)
+      ?: OnlineTrackSource(
+        audio = { resolveDirectUrl(ref.source, ref.bookId, ref.chapterId, order) },
+        subtitles = { subtitles(ref.source, ref.bookId, ref.chapterId) },
+      )
   }
 
   /** User-configured display ordering of discover/online source IDs. */
@@ -175,6 +188,42 @@ public class OnlineSourceService @Inject internal constructor(
     val (base, _) = authed()
     return withRelogin {
       client.searchSource(base, it, source, keyword)
+    }
+  }
+
+  /**
+   * Whether [source] offers subtitles for [bookId]. Only locally dispatched
+   * backends can answer; the remote download server has no subtitle contract,
+   * and a failing backend must degrade to "no subtitles" instead of breaking
+   * the playback screen.
+   */
+  public suspend fun subtitlesSupported(
+    source: String,
+    bookId: String,
+  ): Boolean {
+    val backend = extensionBackendFor(source) ?: return false
+    return try {
+      backend.subtitlesSupported(source, bookId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      false
+    }
+  }
+
+  /** Subtitle cues of one chapter; errors degrade to an empty list. */
+  public suspend fun subtitles(
+    source: String,
+    bookId: String,
+    chapterId: String,
+  ): List<OnlineSubtitleCue> {
+    val backend = extensionBackendFor(source) ?: return emptyList()
+    return try {
+      backend.subtitles(source, bookId, chapterId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      emptyList()
     }
   }
 
@@ -250,6 +299,11 @@ public class OnlineSourceService @Inject internal constructor(
     synchronized(chaptersCache) {
       chaptersCache.remove("$source::$bookId")
     }
+    synchronized(chapterPagingSessions) {
+      chapterRequests.invalidate("$source::$bookId")
+      chapterPagingSessions.remove("$source::$bookId")
+    }
+    playbackCatalog?.invalidateChapters(source, bookId)
   }
 
   /** Loads books for one recommendation slot. Errors surface to the UI
@@ -267,6 +321,7 @@ public class OnlineSourceService @Inject internal constructor(
     source: String,
     bookId: String,
   ): List<OnlineChapter> {
+    if (supportsChapterPaging(source)) return initialChapterWindow(source, bookId)
     val cacheKey = "$source::$bookId"
     synchronized(chaptersCache) {
       chaptersCache[cacheKey]?.let { return it }
@@ -287,6 +342,7 @@ public class OnlineSourceService @Inject internal constructor(
     source: String,
     bookId: String,
   ): List<OnlineChapter> {
+    if (supportsChapterPaging(source)) return initialChapterWindow(source, bookId)
     val backend = extensionBackendFor(source)
     val chapters = if (backend != null) {
       backend.refreshChapters(source, bookId)
@@ -297,6 +353,89 @@ public class OnlineSourceService @Inject internal constructor(
       chaptersCache["$source::$bookId"] = chapters
     }
     return chapters
+  }
+
+  public suspend fun supportsChapterPaging(source: String): Boolean =
+    extensionBackendFor(source)?.supportsChapterPaging(source) == true
+
+  public suspend fun chapterPage(
+    source: String,
+    bookId: String,
+    page: Int = 1,
+    size: Int = 30,
+    cursor: String? = null,
+  ): OnlineChapterPage {
+    require(page > 0 && size in 1..100)
+    val backend = extensionBackendFor(source)
+    return if (backend?.supportsChapterPaging(source) == true) {
+      backend.chapterPage(source, bookId, page, size, cursor)
+    } else {
+      OnlineChapterPage(chapters(source, bookId))
+    }
+  }
+
+  private suspend fun initialChapterWindow(source: String, bookId: String): List<OnlineChapter> =
+    chapterRequests.withLock("$source::$bookId") { isCurrent ->
+      val key = "$source::$bookId"
+      if (!isCurrent()) throw CancellationException("Chapter window invalidated")
+      synchronized(chapterPagingSessions) { chapterPagingSessions[key] }?.let { return@withLock it.chapters }
+      val options = extensionBackendFor(source)?.chapterPagingOptions(source) ?: OnlineChapterPagingOptions()
+      val result = chapterPage(source, bookId, size = options.pageSize)
+      val chapters = result.items.distinctBy { it.id }
+      if (chapters.isEmpty()) throw OnlineSourceException("the source returned no chapters; please retry")
+      synchronized(chapterPagingSessions) {
+        if (!isCurrent()) throw CancellationException("Chapter window invalidated")
+        chapterPagingSessions[key] = ChapterPagingSession(1, result.nextCursor, chapters)
+      }
+      chapters
+    }
+
+  /**
+   * Loads at most one batch within the source's prefetch distance.
+   * [force] allows a request at the actual tail even when prefetch is disabled.
+   * Failures leave the cursor and current window intact.
+   */
+  public suspend fun extendChapterWindow(
+    source: String,
+    bookId: String,
+    currentChapterId: String,
+    knownChapters: List<OnlineChapter> = emptyList(),
+    force: Boolean = false,
+  ): List<OnlineChapter>? {
+    val key = "$source::$bookId"
+    return chapterRequests.withLock(key) { isCurrent ->
+      if (!isCurrent() || !supportsChapterPaging(source)) return@withLock null
+      val options = extensionBackendFor(source)?.chapterPagingOptions(source) ?: OnlineChapterPagingOptions()
+      val session = synchronized(chapterPagingSessions) { chapterPagingSessions[key] }
+      val known = session?.chapters?.takeIf { chapters -> chapters.any { it.id == currentChapterId } }
+        ?: knownChapters
+      val index = known.indexOfFirst { it.id == currentChapterId }
+      if (index < 0) return@withLock null
+      val remaining = known.lastIndex - index
+      // Keep the current chapter, every loaded successor, and a full new batch in the bounded window.
+      val prefetchDistance = minOf(options.prefetchDistance, 119 - options.pageSize)
+      if (force) {
+        if (remaining != 0) return@withLock null
+      } else if (options.prefetchDistance == 0 || remaining > prefetchDistance) {
+        return@withLock null
+      }
+      if (session != null && session.cursor == null) return@withLock null
+      val page = (session?.page ?: 0) + 1
+      val result = chapterPage(source, bookId, page, options.pageSize, session?.cursor)
+      val tailOrder = known.lastOrNull()?.order ?: 0
+      // A restored finite window may be ahead of the restarted paging cursor.
+      val additions = if (result.isStream || tailOrder <= 0) result.items else result.items.filter { it.order > tailOrder }
+      val merged = (known + additions).distinctBy { it.id }
+      // Preserve the current chapter, even when restoring a window larger than the limit.
+      val current = merged.indexOfFirst { it.id == currentChapterId }
+      val start = (merged.size - 120).coerceAtLeast(0).coerceAtMost(current)
+      val window = merged.drop(start).take(120)
+      synchronized(chapterPagingSessions) {
+        if (!isCurrent()) return@withLock null
+        chapterPagingSessions[key] = ChapterPagingSession(page, result.nextCursor, window)
+      }
+      if (window == known) null else window
+    }
   }
 
   private suspend fun fetchChapters(
@@ -350,7 +489,6 @@ public class OnlineSourceService @Inject internal constructor(
     val backend = extensionBackendFor(source) ?: return newestFirst
     val applied = backend.setChapterSortNewestFirst(bookId, newestFirst)
     invalidateChapters(source, bookId)
-    playbackCatalog?.invalidateChapters(source, bookId)
     return applied
   }
 
@@ -358,6 +496,10 @@ public class OnlineSourceService @Inject internal constructor(
   public fun invalidateAllChapters() {
     synchronized(chaptersCache) {
       chaptersCache.clear()
+    }
+    synchronized(chapterPagingSessions) {
+      chapterRequests.invalidateAll()
+      chapterPagingSessions.clear()
     }
     playbackCatalog?.invalidateAllChapters()
   }

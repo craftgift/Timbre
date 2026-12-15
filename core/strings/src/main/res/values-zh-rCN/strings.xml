@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="playback.save_to_folder">收藏到文件夹</string>
+    <string name="playback.change_save_folder">更改收藏文件夹</string>
+    <string name="playback.mode.sequential">播放模式：顺序</string>
+    <string name="playback.mode.shuffle">播放模式：随机</string>
+    <string name="playback.mode.repeat_all">播放模式：列表循环</string>
+    <string name="playback.mode.changed.sequential">已切换为顺序播放</string>
+    <string name="playback.mode.changed.shuffle">已切换为随机播放</string>
+    <string name="playback.mode.changed.repeat_all">已切换为列表循环</string>
     <string name="book.category.action.mark_completed">标记为已结束播放</string>
     <string name="book.category.action.mark_current">标记为正在播放</string>
     <string name="book.category.action.mark_not_started">标记为尚未开始播放</string>
@@ -87,6 +95,8 @@
     <string name="playback.skip.off">关闭</string>
     <string name="playback.skip.seconds">%1$d 秒</string>
     <string name="playback.speed.title">播放速度</string>
+    <string name="playback.subtitle.empty">本集暂无字幕</string>
+    <string name="playback.subtitle.island.hint">字幕 · 左滑查看</string>
     <string name="settings.about.app_version.title">版本号</string>
     <string name="settings.action.open">偏好设置</string>
     <string name="settings.library.use_grid.title">使用网格布局</string>
@@ -506,6 +516,8 @@
     <string name="webdav_password_reentry">需要重新输入密码</string>
     <string name="webdav_browse">浏览并添加</string>
     <string name="webdav_browse_up">上一级</string>
+    <string name="webdav_browse_lyrics">歌词</string>
+    <string name="webdav_browse_cover">封面</string>
     <string name="webdav_http_hint">提示：未启用 HTTPS 时密码将以明文传输</string>
     <string name="folder_add_type_webdav">WebDAV</string>
 

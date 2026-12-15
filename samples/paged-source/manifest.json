@@ -1,0 +1,13 @@
+{
+  "id": "com.example.paged-source",
+  "name": "通用单首续取示例",
+  "version": "1.0.0",
+  "author": "Timbre",
+  "sources": [{
+    "id": "paged-demo",
+    "name": "单首续取示例",
+    "script": "source.js",
+    "capabilities": ["search", "chapters", "chapterPaging", "audio"],
+    "chapterPagingOptions": {"pageSize": 1, "prefetchDistance": 0}
+  }]
+}

@@ -50,6 +50,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.imageLoader
 import voice.core.data.BookId
 import voice.core.ui.coverPlaceholder
 import voice.core.ui.icons.VoiceIcons
@@ -77,6 +79,8 @@ import voice.features.bookOverview.overview.BookOverviewViewState
 import voice.features.bookOverview.views.EmptyShelf
 import voice.features.bookOverview.views.GridBooks
 import voice.features.bookOverview.views.ListBooks
+import voice.features.bookOverview.views.ShelfCoverPrefetcher
+import voice.features.bookOverview.views.shelfCoverPrefetchRequests
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -112,6 +116,21 @@ internal fun ShelfLibraryContent(
       ).toSortedMap()
     }
   }
+  val visibleBooks = books.values.flatMap { categoryBooks -> categoryBooks.values.map { it.value } }
+  val coverSizePx = with(LocalDensity.current) {
+    when (viewState.layoutMode) {
+      BookOverviewLayoutMode.Grid -> 180.dp.roundToPx()
+      BookOverviewLayoutMode.List -> 76.dp.roundToPx()
+    }
+  }
+  val coverPrefetchRequests = remember(visibleBooks, viewState.layoutMode, columns, coverSizePx) {
+    shelfCoverPrefetchRequests(visibleBooks, viewState.layoutMode, columns, coverSizePx)
+  }
+  val context = LocalContext.current
+  val coverPrefetcher = remember(context) { ShelfCoverPrefetcher(context, context.imageLoader) }
+  LaunchedEffect(coverPrefetcher, coverPrefetchRequests) {
+    coverPrefetcher.prefetch(coverPrefetchRequests)
+  }
   val counts = remember(viewState.books, state) { state?.bookCounts(viewState.books.values).orEmpty() }
   val totalCount = remember(viewState.books) { uniqueShelfBooks(viewState.books.values).size }
   val mainCount = remember(totalCount, counts) { (totalCount - counts.values.sum()).coerceAtLeast(0) }
@@ -130,6 +149,11 @@ internal fun ShelfLibraryContent(
       )
     } ?: stringResource(R.string.shelf_collection_imported_shelf)
     is ShelfCollectionMessage.Removed -> when {
+      message.failed > 0 || !message.coversCleared -> stringResource(
+        if (message.coversCleared) R.string.shelf_removal_report else R.string.shelf_removal_cover_error,
+        message.folders + message.clouds,
+        message.failed,
+      )
       message.clouds == 0 -> pluralStringResource(
         R.plurals.shelf_collection_deleted_count,
         message.folders,
@@ -393,7 +417,6 @@ private fun ShelfDragGhost(
       model = book.cover,
       contentDescription = null,
       modifier = Modifier.size(64.dp).clip(MaterialTheme.shapes.medium),
-      placeholder = painterResource(coverPlaceholder(book.id)),
       error = painterResource(coverPlaceholder(book.id)),
       contentScale = ContentScale.Crop,
     )

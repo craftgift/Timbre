@@ -60,6 +60,7 @@ import voice.core.strings.R as StringsR
 @ContributesTo(AppScope::class)
 interface ExtensionsGraph {
   val extensionsViewModelFactory: ExtensionsViewModel.Factory
+  val extensionLoginViewModelFactory: ExtensionLoginViewModel.Factory
 }
 
 @ContributesTo(AppScope::class)
@@ -71,6 +72,12 @@ interface ExtensionsProvider {
     NavEntry(key) {
       ExtensionsScreen(origin = Origin.Default)
     }
+  }
+
+  @Provides
+  @IntoSet
+  fun extensionLoginNavEntryProvider(): NavEntryProvider<*> = NavEntryProvider<Destination.ExtensionLogin> { key ->
+    NavEntry(key) { ExtensionLoginScreen(sourceId = key.sourceId) }
   }
 }
 
@@ -277,6 +284,8 @@ private fun ExtensionsView(
             source = row.source,
             modifier = shared,
             onToggle = { checked -> listener.setSourceEnabled(row.source.sourceId, checked) },
+            onLogin = { listener.onLoginClick(row.source.sourceId) },
+            onLogout = { listener.onLogoutClick(row.source.sourceId) },
             onDragStart = { startDrag(row.key) },
             onDrag = ::dragBy,
             onDragEnd = ::finishDrag,
@@ -347,6 +356,8 @@ private fun PackageRow(
 private fun SourceRow(
   source: ExtensionSourceUi,
   onToggle: (Boolean) -> Unit,
+  onLogin: () -> Unit,
+  onLogout: () -> Unit,
   onDragStart: () -> Unit,
   onDrag: (Float) -> Unit,
   onDragEnd: () -> Unit,
@@ -357,6 +368,16 @@ private fun SourceRow(
     supportingContent = { Text("jdr:${source.sourceId}") },
     trailingContent = {
       Row(verticalAlignment = Alignment.CenterVertically) {
+        // Only sources that declared a login contract (or already hold a
+        // session) get a login entry; the rest would open a dead-end page.
+        if (source.canLogin) {
+          TextButton(onClick = if (source.nickname != null) onLogout else onLogin) {
+            Text(
+              text = source.nickname?.let { "已登录 $it" } ?: "登录",
+              maxLines = 1,
+            )
+          }
+        }
         DragHandle(onDragStart, onDrag, onDragEnd)
         Switch(checked = source.enabled, onCheckedChange = onToggle)
       }

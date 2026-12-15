@@ -8,6 +8,10 @@ public annotation class OnboardingCompletedStore
 @Qualifier
 public annotation class CurrentBookStore
 
+/** 每本书各自的播放模式（bookId → PlaybackMode.ordinal），互不影响。 */
+@Qualifier
+public annotation class PlaybackModeStore
+
 @Qualifier
 public annotation class AutoRewindAmountStore
 

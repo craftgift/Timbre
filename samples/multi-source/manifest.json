@@ -1,0 +1,21 @@
+{
+  "id": "org.example.sdk.multi",
+  "name": "SDK 双源合包示例",
+  "version": "1.0.0",
+  "sources": [
+    {
+      "id": "sdk-stories",
+      "name": "SDK 故事",
+      "description": "合包内的故事源，音频地址为占位。",
+      "script": "stories.js",
+      "capabilities": ["search", "chapters", "audio"]
+    },
+    {
+      "id": "sdk-poems",
+      "name": "SDK 诗歌",
+      "description": "合包内的诗歌源，音频地址为占位。",
+      "script": "poems.js",
+      "capabilities": ["search", "chapters", "audio"]
+    }
+  ]
+}

@@ -36,6 +36,10 @@ fun CloudDrivesScreen(
   DisposableEffect(viewModel) { onDispose(viewModel::stop) }
   CloudDriveScaffold(stringResource(StringsR.string.cloud_drive_title), viewModel::back, modifier) { padding ->
     LazyColumn(contentPadding = padding) {
+      if (state.storageUnavailable) {
+        item { CloudDriveStorageError(viewModel::retryRead) }
+        return@LazyColumn
+      }
       items(viewModel.providers, key = { it.id }) { provider ->
         val account = state.accounts.firstOrNull { it.providerId == provider.id }
         ListItem(
@@ -71,6 +75,10 @@ fun CloudDriveSettingsScreen(
   DisposableEffect(viewModel) { onDispose(viewModel::stop) }
   CloudDriveScaffold(cloudDriveName(provider, providerId), viewModel::back, modifier) { padding ->
     Column(Modifier.padding(padding)) {
+      if (state.storageUnavailable) {
+        CloudDriveStorageError(viewModel::retryRead)
+        return@Column
+      }
       ListItem(
         modifier = Modifier.clickable(enabled = available && !state.busy) { viewModel.login(providerId) },
         leadingContent = { Icon(VoiceIcons.LockOpen, contentDescription = null) },
@@ -105,6 +113,14 @@ fun CloudDriveSettingsScreen(
       if (state.busy) CircularProgressIndicator(Modifier.padding(24.dp))
       state.error?.let { CloudDriveErrorText(it) }
     }
+  }
+}
+
+@Composable
+private fun CloudDriveStorageError(retry: () -> Unit) {
+  Column(Modifier.padding(16.dp)) {
+    Text(stringResource(StringsR.string.cloud_drive_storage_unavailable))
+    TextButton(onClick = retry) { Text(stringResource(StringsR.string.cloud_drive_retry)) }
   }
 }
 

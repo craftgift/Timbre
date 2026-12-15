@@ -57,6 +57,7 @@ class LegacyFolderMigrationReadFailureTest {
       singleFileAudiobookFoldersStore = singleFiles,
       authorAudiobookFoldersStore = author,
       bookshelfMigrationDoneStore = done,
+      saveGrants = MemoryDataStore(emptySet()),
       context = context,
       cachedDocumentFileFactory = DelegatingCachedDocumentFileFactory(context, emptySet()),
       analytics = mockk(relaxed = true),

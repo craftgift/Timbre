@@ -1,0 +1,4 @@
+<resources>
+    <string name="cloud_drive_refresh_folder">刷新目录</string>
+    <string name="cloud_drive_storage_unavailable">无法读取网盘配置，已保留原有数据。</string>
+</resources>

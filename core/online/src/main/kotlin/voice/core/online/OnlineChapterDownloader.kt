@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import voice.core.logging.api.Logger
+import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import kotlin.coroutines.coroutineContext
@@ -60,11 +61,24 @@ internal class OnlineChapterDownloader(
     stream: ResolvedStream,
     stillWanted: () -> Boolean,
     onProgress: (written: Long, total: Long) -> Unit,
+  ): DownloadOutcome = transfer(ref, stream, null, stillWanted, onProgress)
+
+  /** Destination belongs to the export job, never the shared playback cache. */
+  suspend fun export(ref: OnlineChapterRef, stream: ResolvedStream, destination: File): DownloadOutcome =
+    transfer(ref, stream, destination, { true }) { _, _ -> }
+
+  private suspend fun transfer(
+    ref: OnlineChapterRef,
+    stream: ResolvedStream,
+    destination: File?,
+    stillWanted: () -> Boolean,
+    onProgress: (written: Long, total: Long) -> Unit,
   ): DownloadOutcome = withContext(Dispatchers.IO) {
+    val tmp = destination ?: fileCache.tmpFileFor(ref)
     try {
       val requestUrl = OnlineStreamUrlPolicy.applyCertFallback(stream.url)
       open(requestUrl, stream.headers).use { response ->
-        if (!response.isSuccessful) {
+        if (response.code != 200 && response.code != 206) {
           Logger.w("Online chapter download for $ref answered ${response.code}")
           return@withContext DownloadOutcome.Failed(
             OnlineCacheFailureReason.DOWNLOAD,
@@ -78,8 +92,11 @@ internal class OnlineChapterDownloader(
             "Content-Type: ${response.body.contentType()}",
           )
         }
-        val expected = response.body.contentLength()
-        val tmp = fileCache.tmpFileFor(ref)
+        val expected = if (response.code == 206) {
+          response.fullRangeLength() ?: return@withContext DownloadOutcome.Failed(OnlineCacheFailureReason.INCOMPLETE)
+        } else {
+          response.body.contentLength()
+        }
         tmp.parentFile?.mkdirs()
         var written = 0L
         var rejected = false
@@ -142,23 +159,32 @@ internal class OnlineChapterDownloader(
           return@withContext DownloadOutcome.Failed(OnlineCacheFailureReason.DOWNLOAD)
         }
         coroutineContext.ensureActive()
-        if (fileCache.completeDownload(ref, stillWanted)) {
+        if (destination != null || fileCache.completeDownload(ref, stillWanted)) {
           DownloadOutcome.Stored
         } else {
           DownloadOutcome.Failed(OnlineCacheFailureReason.DOWNLOAD)
         }
       }
     } catch (e: CancellationException) {
-      fileCache.discardTmp(ref)
+      tmp.delete()
       throw e
     } catch (e: Exception) {
       Logger.w("Online chapter download failed for $ref: $e")
-      fileCache.discardTmp(ref)
+      tmp.delete()
       // a call cancelled below surfaces as an IOException: rethrow it as a
       // cancellation instead of counting the chapter as failed
       coroutineContext.ensureActive()
+      if (destination != null && e is IOException) throw e
       DownloadOutcome.Failed(OnlineCacheFailureReason.DOWNLOAD, e.toString())
     }
+  }
+
+  // Some origins answer a full download with 206. Its Content-Length alone only describes the part.
+  private fun Response.fullRangeLength(): Long? {
+    val range = header("Content-Range")?.let { FULL_RANGE.matchEntire(it) } ?: return null
+    val end = range.groupValues[1].toLongOrNull() ?: return null
+    val total = range.groupValues[2].toLongOrNull() ?: return null
+    return total.takeIf { it > 0 && end == it - 1 }
   }
 
   /**
@@ -259,6 +285,8 @@ internal class OnlineChapterDownloader(
   }
 
   private companion object {
+    val FULL_RANGE = Regex("bytes +0-([0-9]+)/([0-9]+)", RegexOption.IGNORE_CASE)
+
     /** Progress callbacks are throttled: five states a second is smooth. */
     private const val PROGRESS_INTERVAL_MS = 200L
 

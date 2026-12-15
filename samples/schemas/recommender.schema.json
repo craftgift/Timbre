@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Timbre 推荐位配置",
+  "type": "object",
+  "required": ["recommenders"],
+  "properties": {
+    "script": { "type": "string", "description": "各推荐位共用的默认脚本。可在单个推荐位内覆盖。" },
+    "recommenders": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/slot" }
+    }
+  },
+  "if": { "required": ["script"], "properties": { "script": { "pattern": "\\S" } } },
+  "else": {
+    "properties": { "recommenders": { "items": { "$ref": "#/definitions/explicitSlot" } } }
+  },
+  "definitions": {
+    "ignoredSlot": {
+      "description": "外置配置替换内联推荐位之前，宿主只解析内联字段的类型和必填项。",
+      "type": "object",
+      "required": ["id", "name", "entry"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "entry": { "type": "string" },
+        "script": { "type": "string" },
+        "description": { "type": "string" },
+        "cacheMinutes": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 },
+        "pageSize": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
+      }
+    },
+    "slot": {
+      "type": "object",
+      "required": ["id", "name", "entry"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "同一源内唯一，传给脚本的 groupId。" },
+        "name": { "type": "string", "pattern": "\\S" },
+        "entry": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "推荐脚本导出的全局函数名。" },
+        "script": { "type": "string" },
+        "description": { "type": "string", "maxLength": 200 },
+        "cacheMinutes": { "type": "integer", "minimum": 0, "maximum": 10080, "default": 0, "description": "缓存有效分钟数，0 表示不缓存。" },
+        "pageSize": { "type": "integer", "minimum": -1, "maximum": 100, "default": 0, "description": "0 使用默认每页 30 条，-1 表示页大小未知，正数应与服务端每页条数一致。" }
+      }
+    },
+    "explicitSlot": {
+      "allOf": [
+        { "$ref": "#/definitions/slot" },
+        { "required": ["script"], "properties": { "script": { "pattern": "\\S" } } }
+      ]
+    }
+  }
+}

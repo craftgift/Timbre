@@ -32,6 +32,8 @@ public data class OnlineChapter(
   val title: String = "",
   val durationSeconds: Int = 0,
   val order: Int = 0,
+  val artist: String = "",
+  val cover: String = "",
 )
 
 /**

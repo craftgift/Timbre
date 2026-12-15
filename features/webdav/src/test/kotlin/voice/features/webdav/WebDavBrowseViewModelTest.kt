@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 import voice.core.common.DispatcherProvider
 import voice.core.data.Book
 import voice.core.data.BookId
+import voice.core.data.ChapterId
 import voice.core.data.normalizeRemoteUrl
 import voice.core.playback.PlayerController
 import voice.core.webdav.WebDavLibrary
@@ -43,17 +44,14 @@ class WebDavBrowseViewModelTest {
   private val library = mockk<WebDavLibrary> {
     every { bookSources() } returns flowOf(emptyList())
   }
-  private val playback = mockk<WebDavPlayback> {
-    // mirrors production: legacy chapter id wins, otherwise the folder id
-    coEvery { bookIdFor(any(), any()) } answers { BookId(normalizeRemoteUrl(firstArg())) }
-  }
+  private val playback = mockk<WebDavPlayback>()
   private val player = mockk<PlayerController>(relaxed = true)
   private val navigator = mockk<Navigator>(relaxed = true)
 
   init {
     every { library.bookSources() } returns flowOf(emptyList())
     coEvery { library.server("nas") } returns WebDavServer("nas", "NAS", path, "user", "secret")
-    coEvery { library.list("nas", any()) } returns emptyList()
+    coEvery { library.list("nas", any(), any()) } returns emptyList()
     coEvery { library.mapFolder(any(), any(), any()) } returns Unit
   }
 
@@ -68,7 +66,7 @@ class WebDavBrowseViewModelTest {
         library.mapFolder("nas", path, "History 中文")
         navigator.setRoot(Destination.BookOverview)
       }
-      coVerify(exactly = 1) { val _ = library.list("nas", "$path/") }
+      coVerify(exactly = 1) { val _ = library.list("nas", "$path/", any()) }
       coVerify(exactly = 0) { val _ = playback.prepare(any(), any(), any(), any(), any()) }
       cancelAndIgnoreRemainingEvents()
     }
@@ -90,7 +88,7 @@ class WebDavBrowseViewModelTest {
       testScheduler.runCurrent()
       assertEquals(path, awaitState { !it.importing }.path)
       coVerify(exactly = 1) { library.mapFolder("nas", path, "History 中文") }
-      coVerify(exactly = 1) { val _ = library.list(any(), any()) }
+      coVerify(exactly = 1) { val _ = library.list(any(), any(), any()) }
       verify(exactly = 1) { navigator.setRoot(Destination.OnboardingCompletion) }
     }
   }
@@ -146,14 +144,14 @@ class WebDavBrowseViewModelTest {
       model.mapFolder()
       val _ = awaitState { it.error == WebDavBrowseError.Generic && !it.importing }
       verify(exactly = 0) { navigator.setRoot(any()) }
-      coVerify(exactly = 1) { val _ = library.list(any(), any()) }
+      coVerify(exactly = 1) { val _ = library.list(any(), any(), any()) }
     }
   }
 
   @Test
   fun `loading cannot map a directory`() = runTest {
     val listing = CompletableDeferred<List<WebDavResource>>()
-    coEvery { library.list("nas", "$path/") } coAnswers { listing.await() }
+    coEvery { library.list("nas", "$path/", any()) } coAnswers { listing.await() }
     val model = model(UnconfinedTestDispatcher(testScheduler))
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
       assertTrue(awaitItem().loading)
@@ -167,25 +165,46 @@ class WebDavBrowseViewModelTest {
   @Test
   fun `audio prepares displayed resources and opens paused playback without another listing`() = runTest {
     val audio = WebDavResource("$path/2.mp3", "2.mp3", false, 42L, 123L)
-    val resources = listOf(WebDavResource("$path/sub", "sub", true, 0L, 0L), audio)
-    coEvery { library.list("nas", "$path/") } returns resources
+    val lyrics = WebDavResource("$path/2.lrc", "2.lrc", false, 10L, 123L)
+    val cover = WebDavResource("$path/2.JPG", "2.JPG", false, 100L, 123L)
+    val text = WebDavResource("$path/readme.txt", "readme.txt", false, 20L, 123L)
+    val folder = WebDavResource("$path/sub", "sub", true, 0L, 0L)
+    val resources = listOf(folder, cover, lyrics, audio, text)
+    coEvery { library.list("nas", "$path/", any()) } returns resources.reversed()
     val expectedId = BookId(path)
     val book = mockk<Book> { every { id } returns expectedId }
     coEvery { playback.prepare("nas", path, "History 中文", resources, audio.url) } returns book
     val model = model(UnconfinedTestDispatcher(testScheduler))
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
       val state = awaitState { !it.loading }
-      model.open(state.entries.single { it.url == audio.url })
+      assertEquals(listOf("sub", "2.mp3"), state.entries.map { it.name })
+      val displayedAudio = state.entries.single { it.url == audio.url }
+      assertTrue(displayedAudio.hasLyrics)
+      assertTrue(displayedAudio.hasCover)
+      model.open(displayedAudio)
       testScheduler.runCurrent()
-      // the playback screen is opened first and assembles under its loading state
       coVerifyOrder {
-        val _ = playback.bookIdFor(any(), any())
-        navigator.goTo(Destination.Playback(expectedId))
         val _ = playback.prepare("nas", path, "History 中文", resources, audio.url)
         player.playBook(book, autoPlay = false)
+        navigator.goTo(Destination.Playback(expectedId, initialChapter = ChapterId(normalizeRemoteUrl(audio.url))))
       }
-      coVerify(exactly = 1) { val _ = library.list(any(), any()) }
+      coVerify(exactly = 1) { val _ = library.list(any(), any(), any()) }
       coVerify(exactly = 0) { library.mapFolder(any(), any(), any()) }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun `reentering the retained browse screen refreshes the remote listing`() = runTest {
+    fun listing(name: String) = listOf(WebDavResource("$path/$name", name, false, 42L, 123L))
+    coEvery { library.list("nas", "$path/", true) } returns listing("old.mp3") andThen listing("new.mp3")
+    val model = model(UnconfinedTestDispatcher(testScheduler))
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
+      assertEquals("old.mp3", awaitState { !it.loading }.entries.single().name)
+      model.stop()
+      model.start(null)
+      assertEquals("new.mp3", awaitState { !it.loading }.entries.single().name)
+      coVerify(exactly = 2) { val _ = library.list("nas", "$path/", refresh = true) }
       cancelAndIgnoreRemainingEvents()
     }
   }
@@ -193,7 +212,7 @@ class WebDavBrowseViewModelTest {
   @Test
   fun `back during preparation prevents late playback and navigation`() = runTest {
     val audio = WebDavResource("$path/2.mp3", "2.mp3", false, 42L, 123L)
-    coEvery { library.list("nas", "$path/") } returns listOf(audio)
+    coEvery { library.list("nas", "$path/", any()) } returns listOf(audio)
     val prepared = CompletableDeferred<Book>()
     coEvery { playback.prepare(any(), any(), any(), any(), any()) } coAnswers {
       withContext(NonCancellable) { prepared.await() }
@@ -208,20 +227,73 @@ class WebDavBrowseViewModelTest {
       testScheduler.runCurrent()
       expectNoEvents()
       coVerify(exactly = 0) { player.playBook(any(), any()) }
-      // the screen was opened before the folder assembled, so cancelling walks
-      // back to the list instead of leaving the user on a loading screen
-      verify(exactly = 1) { navigator.goTo(any()) }
+      verify(exactly = 0) { navigator.goTo(any()) }
       verify(exactly = 1) { navigator.goBack() }
     }
   }
 
   @Test
+  fun `duplicate folders and audio have one row per normalized url`() = runTest {
+    val audio = WebDavResource("$path/2.mp3", "2.mp3", false, 42L, 123L)
+    val folder = WebDavResource("$path/sub", "sub", true, 0L, 0L)
+    coEvery { library.list("nas", "$path/", true) } returns listOf(audio, folder, audio, folder.copy(url = "$path/sub/"))
+    val model = model(UnconfinedTestDispatcher(testScheduler))
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
+      assertEquals(listOf(folder.url, audio.url), awaitState { !it.loading }.entries.map { it.url })
+    }
+  }
+
+  @Test
+  fun `retry after server and source lookup failures opens original mounted path`() = runTest {
+    val server = WebDavServer("nas", "NAS", path, "user", "secret")
+    coEvery { library.server("nas") } throws IOException() andThen server
+    every { library.bookSources() } throws IOException() andThen flowOf(emptyList())
+    val model = model(UnconfinedTestDispatcher(testScheduler), folderUrl = "$path/sub")
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
+      val _ = awaitState { it.error == WebDavBrowseError.Generic }
+      model.retry()
+      val _ = awaitState { it.serverName == "NAS" && it.error == WebDavBrowseError.Generic }
+      model.retry()
+      assertEquals("$path/sub", awaitState { !it.loading && it.error == null }.path)
+      coVerify(exactly = 1) { val _ = library.list("nas", "$path/sub/", true) }
+      coVerify(exactly = 0) { val _ = library.list("nas", "$path/", any()) }
+    }
+  }
+
+  @Test
+  fun `slow player handoff signals the selected chapter before navigation`() = runTest {
+    val audio = WebDavResource("$path/2.mp3", "2.mp3", false, 42L, 123L)
+    val expectedId = BookId(audio.url)
+    val book = mockk<Book> { every { id } returns expectedId }
+    val ready = CompletableDeferred<Unit>()
+    coEvery { library.list("nas", "$path/", true) } returns listOf(audio)
+    coEvery { playback.prepare(any(), any(), any(), any(), any()) } returns book
+    coEvery { player.playBook(any(), any()) } coAnswers { ready.await() }
+    val model = model(UnconfinedTestDispatcher(testScheduler))
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
+      model.open(awaitState { !it.loading }.entries.single())
+      val _ = awaitState { it.importing }
+      verify(exactly = 0) { navigator.goTo(any()) }
+      val _ = ready.complete(Unit)
+      val _ = awaitState { !it.importing }
+      verify(exactly = 1) {
+        navigator.goTo(
+          match {
+            it is Destination.Playback && it.bookId == expectedId &&
+              it.initialChapter == ChapterId(audio.url) && it.preparation?.isCompleted == true
+          },
+        )
+      }
+    }
+  }
+
+  @Test
   fun `non audio and stale entries cannot prepare playback`() = runTest {
-    coEvery { library.list("nas", "$path/") } returns listOf(WebDavResource("$path/notes.txt", "notes.txt", false, 0L, 0L))
+    coEvery { library.list("nas", "$path/", any()) } returns listOf(WebDavResource("$path/notes.txt", "notes.txt", false, 0L, 0L))
     val model = model(UnconfinedTestDispatcher(testScheduler))
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
       val state = awaitState { !it.loading }
-      model.open(state.entries.single())
+      assertEquals(emptyList(), state.entries)
       model.open(WebDavBrowseViewState.WebDavEntry("$path/stale.mp3", "stale.mp3", false))
       coVerify(exactly = 0) { val _ = playback.prepare(any(), any(), any(), any(), any()) }
       coVerify(exactly = 0) { player.playBook(any(), any()) }
@@ -231,17 +303,18 @@ class WebDavBrowseViewModelTest {
   @Test
   fun `browse title decodes non ascii folder segments`() {
     assertEquals(
-      "https://nas.example/dav/History 中文",
+      "History 中文",
       browseTitle("https://nas.example/dav/History%20%E4%B8%AD%E6%96%87", "NAS"),
     )
     assertEquals("NAS", browseTitle("", "NAS"))
     assertEquals("NAS", browseTitle("   ", "NAS"))
+    assertEquals("NAS", browseTitle("https://nas.example/dav", "NAS", isRoot = true))
   }
 
   @Test
   fun `browse title keeps a literal plus instead of decoding it as a space`() {
     assertEquals(
-      "https://nas.example/dav/Book+Notes",
+      "Book+Notes",
       browseTitle("https://nas.example/dav/Book+Notes", "NAS"),
     )
   }
@@ -249,6 +322,7 @@ class WebDavBrowseViewModelTest {
   private fun model(
     dispatcher: CoroutineDispatcher,
     origin: Origin = Origin.Default,
+    folderUrl: String? = null,
   ) = WebDavBrowseViewModel(
     webDavLibrary = library,
     playback = playback,
@@ -257,7 +331,7 @@ class WebDavBrowseViewModelTest {
     navigator = navigator,
     serverId = "nas",
     origin = origin,
-  ).apply { start(null) }
+  ).apply { start(folderUrl) }
 
   private suspend fun TurbineTestContext<WebDavBrowseViewState>.awaitState(
     predicate: (WebDavBrowseViewState) -> Boolean,

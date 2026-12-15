@@ -45,7 +45,15 @@ public fun interface SandboxHttp {
 private const val MAX_RESPONSE_BYTES = 10L * 1024 * 1024
 private const val DEFAULT_TIMEOUT_MS = 30_000L
 
-public class OkHttpSandboxHttp(baseClient: OkHttpClient) : SandboxHttp {
+public class OkHttpSandboxHttp(
+  baseClient: OkHttpClient,
+  /**
+   * Shared cookie storage (typically backed by the host's WebView session).
+   * Null disables cookies entirely, which is the behavior every source had
+   * before login support existed.
+   */
+  private val jar: SourceCookieJar? = null,
+) : SandboxHttp {
 
   private val baseClient = baseClient.newBuilder().build()
 
@@ -69,8 +77,16 @@ public class OkHttpSandboxHttp(baseClient: OkHttpClient) : SandboxHttp {
       .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
       .build()
     val builder = Request.Builder().url(urlBuilder.build())
+    var explicitCookie = false
     options["headers"]?.jsonObject?.forEach { (name, value) ->
+      if (name.equals("Cookie", ignoreCase = true)) explicitCookie = true
       builder.header(name, value.jsonPrimitive.content)
+    }
+    // A cookie the script sets itself wins: sources written before login
+    // support assembled their own Cookie header and must keep working.
+    if (!explicitCookie) {
+      val cookie = jar?.get(urlBuilder.build().toString()).orEmpty()
+      if (cookie.isNotBlank()) builder.header("Cookie", cookie)
     }
     val body = when {
       options["json"] != null -> {
@@ -128,6 +144,17 @@ public class OkHttpSandboxHttp(baseClient: OkHttpClient) : SandboxHttp {
           check(source.buffer.size <= MAX_RESPONSE_BYTES) { "响应超过 ${MAX_RESPONSE_BYTES / 1024 / 1024}MB 上限: $url" }
           val text = source.readUtf8()
           val setCookies = response.headers.values("Set-Cookie")
+          if (jar != null && setCookies.isNotEmpty()) {
+            // Persist before the response is closed so the next request of the
+            // same source sees session cookies the site just rotated. A broker
+            // that cannot store one header must never fail the whole request.
+            try {
+              jar.store(response.request.url.toString(), setCookies)
+            } catch (_: Exception) {
+              // A broker that cannot store one header must never fail the
+              // whole request.
+            }
+          }
           val headers = buildJsonObject {
             val merged = LinkedHashMap<String, String>()
             response.headers.forEach { (name, value) ->

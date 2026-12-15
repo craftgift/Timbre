@@ -6,6 +6,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -192,6 +194,42 @@ public class OnlinePlaybackCatalog(
   private val _settingsVersion = MutableStateFlow(0)
   public val settingsVersion: kotlinx.coroutines.flow.StateFlow<Int> get() = _settingsVersion
 
+  private val chapterWindows = ChapterWindowRequests()
+  private val _chapterWindowsVersion = MutableStateFlow(0)
+  public val chapterWindowsVersion: StateFlow<Int> get() = _chapterWindowsVersion
+
+  public suspend fun supportsChapterPaging(bookId: BookId): Boolean {
+    val ref = OnlineUri.parseBookUri(bookId.value) ?: return false
+    return service.supportsChapterPaging(ref.source)
+  }
+
+  /** Extends an opted-in source near its tail; [force] requests only at the actual tail. */
+  public suspend fun ensureChapterWindow(bookId: BookId, chapterId: ChapterId, force: Boolean = false) {
+    val ref = OnlineUri.parse(chapterId.value) ?: return
+    if (OnlineUri.buildBookUri(ref.source, ref.bookId) != bookId.value) return
+    val key = OnlineBookRef(ref.source, ref.bookId).key
+    chapterWindows.withLock(key) { isCurrent ->
+      if (!isCurrent() || !service.supportsChapterPaging(ref.source)) return@withLock
+      val assembled = assembleOnline(bookId, isCurrent) ?: return@withLock
+      if (!isCurrent()) return@withLock
+      val chapters = service.extendChapterWindow(
+        source = ref.source,
+        bookId = ref.bookId,
+        currentChapterId = ref.chapterId,
+        knownChapters = assembled.chapters,
+        force = force,
+      ) ?: return@withLock
+      if (!isCurrent() || chapters == assembled.chapters) return@withLock
+      storeFetchedChapters(key, chapters, isCurrent)
+      synchronized(chapterWindows) {
+        if (!isCurrent()) return@withLock
+        pendingBooks.computeIfPresent(key) { _, book -> book.copy(chapters = chapters) }
+        assembledBooks.computeIfPresent(key) { _, book -> book.copy(chapters = chapters) }
+      }
+      _chapterWindowsVersion.update { it + 1 }
+    }
+  }
+
   /**
    * Durations measured from the actual stream, keyed by the canonical chapter
    * uri. Sources that do not report durations get corrected here after the
@@ -236,6 +274,7 @@ public class OnlinePlaybackCatalog(
   public val sessionResets: SharedFlow<String> = _sessionResets
 
   internal fun invalidateAllChapters() {
+    chapterWindows.invalidateAll()
     assembledBooks.clear()
     pendingBooks.replaceAll { _, book -> book.copy(chapters = emptyList()) }
   }
@@ -245,11 +284,13 @@ public class OnlinePlaybackCatalog(
     bookId: String,
   ) {
     val key = OnlineBookRef(source, bookId).key
+    chapterWindows.invalidate(key)
     assembledBooks.remove(key)
     pendingBooks[key]?.let { pending -> pendingBooks[key] = pending.copy(chapters = emptyList()) }
   }
 
   internal suspend fun resetSessionPosition(key: String) {
+    chapterWindows.invalidate(key)
     val playerListening = _sessionResets.subscriptionCount.value > 0
     synchronized(stateLock) {
       positionEpochs[key] = (positionEpochs[key] ?: 0L) + 1L
@@ -287,6 +328,45 @@ public class OnlinePlaybackCatalog(
   /** True when [bookId] addresses a book of the online source. */
   public fun isOnlineBookId(bookId: BookId): Boolean {
     return OnlineUri.parseBookUri(bookId.value) != null
+  }
+
+  /**
+   * Whether the source behind [bookId] can provide subtitles. Local books are
+   * never subtitle-capable; the source backends answer per capability.
+   */
+  public suspend fun subtitlesSupported(bookId: BookId): Boolean {
+    val ref = OnlineUri.parseBookUri(bookId.value) ?: return false
+    return service.subtitlesSupported(ref.source, ref.bookId)
+  }
+
+  /**
+   * Subtitle cues of one chapter, relative to the chapter start. An empty
+   * list means the chapter has none (or the book is not online).
+   */
+  public suspend fun subtitles(
+    bookId: BookId,
+    chapterId: ChapterId,
+  ): List<OnlineSubtitleCue> {
+    val bookRef = OnlineUri.parseBookUri(bookId.value) ?: return emptyList()
+    val chapterRef = OnlineUri.parse(chapterId.value) ?: return emptyList()
+    if (chapterRef.source != bookRef.source || chapterRef.bookId != bookRef.bookId) {
+      return emptyList()
+    }
+    return service.subtitles(bookRef.source, bookRef.bookId, chapterRef.chapterId)
+  }
+
+  /**
+   * The standalone cover url a chapter carries (e.g. a radio track's album
+   * art), or null when the chapter has none / the book is not online. The
+   * playback screen falls back to the book cover for null.
+   */
+  public suspend fun chapterCover(bookId: BookId, chapterId: ChapterId): String? {
+    val bookRef = OnlineUri.parseBookUri(bookId.value) ?: return null
+    val chapterRef = OnlineUri.parse(chapterId.value) ?: return null
+    if (chapterRef.source != bookRef.source || chapterRef.bookId != bookRef.bookId) {
+      return null
+    }
+    return chapterFor(chapterRef)?.cover?.takeIf { it.isNotBlank() }
   }
 
   /**
@@ -414,18 +494,25 @@ public class OnlinePlaybackCatalog(
     bookRef: OnlineBookRef,
     fresh: List<OnlineChapter>,
   ): OnlineChapterRefreshResult {
-    if (fresh.isEmpty()) {
+    // A page is not a replacement directory. Preserve a saved window and its
+    // position; playback extends it through ensureChapterWindow instead.
+    val refreshed = if (service.supportsChapterPaging(bookRef.source)) {
+      chapterStore.chapters(bookRef.key).ifEmpty { fresh }
+    } else {
+      fresh
+    }
+    if (refreshed.isEmpty()) {
       return OnlineChapterRefreshResult.Failed(null)
     }
     var added = 0
-    val freshIds = fresh.map { it.id }.toSet()
+    val freshIds = refreshed.map { it.id }.toSet()
     // merged against the freshest stored list under the store lock, so a
     // duration measured while the refresh ran is not rolled back
     runCatching {
       chapterStore.update(bookRef.key) { stored ->
         val oldById = stored.associateBy { it.id }
-        added = fresh.count { it.id !in oldById }
-        fresh.map { chapter ->
+        added = refreshed.count { it.id !in oldById }
+        refreshed.map { chapter ->
           val measured = measuredDurations[OnlineUri.build(bookRef.source, bookRef.bookId, chapter.id)]
           val previous = oldById[chapter.id]
           when {
@@ -477,9 +564,9 @@ public class OnlinePlaybackCatalog(
     assembledBooks.remove(bookRef.key)
     pendingBooks.remove(bookRef.key)
     return if (added > 0) {
-      OnlineChapterRefreshResult.Updated(added = added, total = fresh.size)
+      OnlineChapterRefreshResult.Updated(added = added, total = refreshed.size)
     } else {
-      OnlineChapterRefreshResult.UpToDate(total = fresh.size)
+      OnlineChapterRefreshResult.UpToDate(total = refreshed.size)
     }
   }
 
@@ -729,7 +816,7 @@ public class OnlinePlaybackCatalog(
    * Shared by [book] and [content] so prepare does not pay for a full chapter
    * list hydrate only to throw the chapters away.
    */
-  private suspend fun assembleOnline(bookId: BookId): AssembledOnline? {
+  private suspend fun assembleOnline(bookId: BookId, isCurrent: (() -> Boolean)? = null): AssembledOnline? {
     val bookRef = OnlineUri.parseBookUri(bookId.value) ?: return null
     // shelf first: it is the fresher persisted copy. The search stash is only
     // a fallback for books never added - and it must be peeked, not removed:
@@ -739,6 +826,7 @@ public class OnlinePlaybackCatalog(
     val onlineBook = service.shelfBook(bookRef.key)
       ?: pendingBooks[bookRef.key]
       ?: return null
+    if (isCurrent?.invoke() == false) return null
     rememberAssembled(bookRef.key, onlineBook)
     // session copies (search stash, in-flight refresh) carry their list inline;
     // shelf records keep only metadata and read the list from chapterStore,
@@ -752,7 +840,7 @@ public class OnlinePlaybackCatalog(
       // a black screen while the source is asked again
       runCatching { service.chapters(bookRef.source, bookRef.bookId) }
         .getOrDefault(emptyList())
-        .also { fetched -> storeFetchedChapters(bookRef.key, fetched) }
+        .also { fetched -> storeFetchedChapters(bookRef.key, fetched, isCurrent) }
     }
     if (chapters.isEmpty()) return null
 
@@ -818,10 +906,15 @@ public class OnlinePlaybackCatalog(
   private suspend fun storeFetchedChapters(
     key: String,
     chapters: List<OnlineChapter>,
+    isCurrent: (() -> Boolean)? = null,
   ) {
     if (chapters.isEmpty()) return
     try {
-      chapterStore.put(key, chapters)
+      if (isCurrent == null) {
+        chapterStore.put(key, chapters)
+      } else {
+        val _ = chapterStore.update(key) { stored -> if (isCurrent()) chapters else stored }
+      }
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -1041,17 +1134,21 @@ public class OnlinePlaybackCatalog(
 
   private suspend fun resolveStream(ref: OnlineChapterRef): StreamResolution {
     val chapterUri = OnlineUri.build(ref.source, ref.bookId, ref.chapterId)
-    cachedStreamUrl(chapterUri)?.let { return StreamResolution.Success(it) }
-
     while (true) {
-      val existing = inFlightResolves[chapterUri]
-      if (existing != null) {
-        return existing.await()
-      }
+      currentCoroutineContext().ensureActive()
+      cachedStreamUrl(chapterUri)?.let { return StreamResolution.Success(it) }
       val deferred = CompletableDeferred<StreamResolution>()
       val winner = inFlightResolves.putIfAbsent(chapterUri, deferred)
       if (winner != null) {
-        return winner.await()
+        try {
+          return winner.await()
+        } catch (cancelled: CancellationException) {
+          // A seek can interrupt the previous loader while its replacement is waiting for the same URL.
+          currentCoroutineContext().ensureActive()
+          if (!winner.isCancelled) throw cancelled
+          inFlightResolves.remove(chapterUri, winner)
+          continue
+        }
       }
 
       // capture after we own the slot so a concurrent invalidate that ran
@@ -1180,6 +1277,10 @@ public class OnlinePlaybackCatalog(
    * 只是一次线性扫描，不会碰磁盘。
    */
   private suspend fun chapterOrderOf(ref: OnlineChapterRef): Int? {
+    return chapterFor(ref)?.order?.takeIf { it > 0 }
+  }
+
+  internal suspend fun chapterFor(ref: OnlineChapterRef): OnlineChapter? {
     val key = OnlineBookRef(ref.source, ref.bookId).key
     // 搜索直接播放时章节列表还在手上（stash 里带 inline 列表），加入书架之后
     // 书架记录只存元数据，列表在磁盘上的 [OnlineChapterStore] 里 —— 两处都看。
@@ -1195,7 +1296,7 @@ public class OnlinePlaybackCatalog(
         return null
       }
     }
-    return chapters.firstOrNull { it.id == ref.chapterId }?.order?.takeIf { it > 0 }
+    return chapters.firstOrNull { it.id == ref.chapterId }
   }
 
   /** Remembers an assembled book so the resolve step can still see its title. */

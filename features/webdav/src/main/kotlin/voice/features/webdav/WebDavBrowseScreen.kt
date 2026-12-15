@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,7 +93,7 @@ private fun WebDavBrowseView(
     topBar = {
       TopAppBar(
         title = {
-          Text(browseTitle(viewState.path, viewState.serverName))
+          Text(browseTitle(viewState.path, viewState.serverName, viewState.isRoot))
         },
         navigationIcon = {
           IconButton(onClick = listener::back) {
@@ -100,6 +101,7 @@ private fun WebDavBrowseView(
           }
         },
         actions = {
+          if (viewState.importing) CircularProgressIndicator(Modifier.size(24.dp))
           IconButton(onClick = listener::up, enabled = !viewState.importing) {
             Icon(imageVector = VoiceIcons.ChevronLeft, contentDescription = stringResource(StringsR.string.webdav_browse_up))
           }
@@ -163,6 +165,13 @@ private fun WebDavBrowseView(
                   contentDescription = null,
                 )
               },
+              supportingContent = {
+                val attachments = buildList {
+                  if (entry.hasLyrics) add(stringResource(StringsR.string.webdav_browse_lyrics))
+                  if (entry.hasCover) add(stringResource(StringsR.string.webdav_browse_cover))
+                }
+                if (attachments.isNotEmpty()) Text(attachments.joinToString(" · "))
+              },
             ) {
               Text(entry.name)
             }
@@ -177,7 +186,9 @@ private fun WebDavBrowseView(
 internal fun browseTitle(
   path: String,
   serverName: String,
+  isRoot: Boolean = false,
 ): String {
-  if (path.isBlank()) return serverName
-  return decodeWebDavPathSegment(path)
+  if (isRoot || path.isBlank()) return serverName
+  val segment = path.trimEnd('/').substringAfterLast('/').ifBlank { return serverName }
+  return decodeWebDavPathSegment(segment)
 }

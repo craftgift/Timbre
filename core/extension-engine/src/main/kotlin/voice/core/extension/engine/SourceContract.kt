@@ -3,8 +3,10 @@ package voice.core.extension.engine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.booleanOrNull
 
 /** One search result returned by a source script (standard fields + extras). */
 public data class SearchItem(
@@ -24,6 +26,14 @@ public data class ChapterItem(
   public val order: Int,
   public val durationSeconds: Long,
   public val extra: JsonObject,
+  public val artist: String = "",
+  public val cover: String = "",
+)
+
+public data class ChapterPage(
+  public val items: List<ChapterItem>,
+  public val nextCursor: String?,
+  public val isStream: Boolean = false,
 )
 
 /**
@@ -68,19 +78,43 @@ public object SourceContract {
     }
   }
 
-  public fun parseChapters(json: String): List<ChapterItem> {
+  public fun parseChapters(json: String, offset: Int = 0): List<ChapterItem> {
     return parseItems(json, "chapters") { item, index ->
       val id = item.stringField(listOf("chapter_id", "id", "trackId"), index)
       val title = item.stringField(listOf("title", "name"), index)
       ChapterItem(
         id = id,
         title = title,
-        order = item.intField(listOf("order", "index", "episode_num"), index, optional = true) ?: (index + 1),
+        order = item.intField(listOf("order", "index", "episode_num"), index, optional = true) ?: (offset + index + 1),
         durationSeconds =
         item.longField(listOf("duration", "durationSeconds"), index, optional = true) ?: 0L,
         extra = item,
+        artist = item.stringField(listOf("artist", "anchor"), index, optional = true),
+        cover = item.stringField(listOf("cover"), index, optional = true),
       )
     }
+  }
+
+  /** Paging is explicit: legacy arrays cannot accidentally signal a partial list. */
+  public fun parseChapterPage(json: String, size: Int, offset: Int = 0): ChapterPage {
+    val root = try {
+      json.decodeJsonLenient() as? JsonObject
+    } catch (e: Exception) {
+      throw SourceContractException("chapters 分页返回的不是合法 JSON", e)
+    } ?: throw SourceContractException("chapters 分页必须返回对象")
+    val items = root["items"] as? JsonArray
+      ?: throw SourceContractException("chapters 分页缺少 items 数组")
+    if (items.size > size) throw SourceContractException("chapters 分页超过请求大小 $size")
+    val cursor = root["nextCursor"]
+    if (cursor != null && cursor != JsonNull && (cursor !is JsonPrimitive || !cursor.isString)) {
+      throw SourceContractException("nextCursor 必须为字符串或 null")
+    }
+    val nextCursor = if (cursor is JsonPrimitive) cursor.contentOrNull?.takeIf { it.isNotBlank() } else null
+    val stream = root["isStream"]
+    if (stream != null && (stream !is JsonPrimitive || stream.isString || stream.booleanOrNull == null)) {
+      throw SourceContractException("isStream 必须为布尔值")
+    }
+    return ChapterPage(parseChapters(items.toString(), offset), nextCursor, stream is JsonPrimitive && stream.booleanOrNull == true)
   }
 
   /**

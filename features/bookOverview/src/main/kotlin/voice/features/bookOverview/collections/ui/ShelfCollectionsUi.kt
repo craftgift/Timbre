@@ -15,7 +15,11 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import voice.core.cloudDrive.CloudDriveMapping
 import voice.core.data.BookId
 import voice.core.logging.api.Logger
@@ -273,16 +277,40 @@ internal class ShelfCollectionsUi(
     if (selected.isEmpty()) return
     val folderIds = selected.filterIsInstance<ShelfTile.Folder>().mapTo(linkedSetOf()) { it.folder.id }
     val clouds = selected.filterIsInstance<ShelfTile.Cloud>().map { it.mapping }
-    mutate(ShelfCollectionMessage.Removed(folderIds.size, clouds.size)) {
-      // A folder and a cloud directory leave differently: the folder hands its
-      // books back to the main shelf, the cloud directory only loses its
-      // shortcut. Both are announced so neither removal looks like a failure.
-      if (folderIds.isNotEmpty()) {
-        store.deleteAll(folderIds)
-        if (activeId.value in folderIds) close()
+    mutateWithResult {
+      // Local folders share one transaction. Each drive shortcut is independent.
+      val foldersRemoved = folderIds.isNotEmpty() && tryRemoval { store.deleteAll(folderIds) }
+      if (foldersRemoved && activeId.value in folderIds) close()
+      val removedKeys = mutableListOf<String>()
+      var coversCleared = true
+      try {
+        for (cloud in clouds) {
+          if (tryRemoval { onRemoveCloud(cloud) }) removedKeys += cloud.tileKey
+        }
+      } finally {
+        // Cancellation stops the batch, but already removed shortcuts still own covers.
+        if (removedKeys.isNotEmpty()) {
+          withContext(NonCancellable) {
+            coversCleared = tryRemoval { store.forgetCloudCovers(removedKeys) }
+          }
+        }
       }
-      clouds.forEach { onRemoveCloud(it) }
-      if (clouds.isNotEmpty()) store.forgetCloudCovers(clouds.map { it.tileKey })
+      currentCoroutineContext().ensureActive()
+      val folders = if (foldersRemoved) folderIds.size else 0
+      ShelfCollectionMessage.Removed(folders, removedKeys.size, selected.size - folders - removedKeys.size, coversCleared)
+    }
+  }
+
+  private suspend fun tryRemoval(operation: suspend () -> Unit): Boolean {
+    currentCoroutineContext().ensureActive()
+    return try {
+      operation()
+      true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Logger.w(e, "Could not remove a shelf item or its cover")
+      false
     }
   }
 
@@ -545,13 +573,18 @@ internal class ShelfCollectionsUi(
   private fun mutate(
     success: ShelfCollectionMessage,
     operation: suspend () -> Unit,
-  ) {
+  ) = mutateWithResult {
+    operation()
+    success
+  }
+
+  private fun mutateWithResult(operation: suspend () -> ShelfCollectionMessage) {
     if (busy || loading || loadFailed) return
     busy = true
     failure = null
     scope.launch {
       try {
-        operation()
+        val success = operation()
         drag.clear()
         dialog = null
         announce(success)
@@ -635,6 +668,8 @@ internal sealed interface ShelfCollectionMessage {
   data class Removed(
     val folders: Int,
     val clouds: Int,
+    val failed: Int = 0,
+    val coversCleared: Boolean = true,
   ) : ShelfCollectionMessage
   data class Moved(
     val count: Int,

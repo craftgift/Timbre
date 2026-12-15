@@ -16,14 +16,19 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
+import voice.core.data.MAX_ID3_BYTES
+import voice.core.data.readId3Header
 import voice.core.logging.api.Logger
+import java.io.File
 import java.io.IOException
 import java.io.StringReader
 import java.security.SecureRandom
@@ -71,7 +76,9 @@ public class WebDavClient {
   }
 
   /** Short-lived browse listings, bounded by both directory and resource counts. */
-  private val listingCache = ConcurrentHashMap<String, Pair<Long, List<WebDavResource>>>()
+  private val listingCache = mutableMapOf<String, Pair<Long, List<WebDavResource>>>()
+  // Guarded by listingCache. Only the latest in-flight request may cache its result.
+  private val listingRequests = mutableMapOf<String, Any>()
 
   /**
    * Servers that answered a Digest challenge before. Their requests skip the
@@ -112,6 +119,7 @@ public class WebDavClient {
   internal fun invalidateBackupListingsForServer(serverId: String) {
     synchronized(listingCache) {
       listingCache.keys.removeAll { it.startsWith("$serverId::") }
+      listingRequests.keys.removeAll { it.startsWith("$serverId::") }
     }
   }
 
@@ -169,28 +177,44 @@ public class WebDavClient {
     server: WebDavServer,
     password: String,
     url: String,
+    refresh: Boolean = false,
   ): List<WebDavResource> {
     val key = listingKey(server, url)
-    val cached = listingCache[key]
-    if (cached != null && System.currentTimeMillis() - cached.first < LISTING_TTL_MS) {
-      return cached.second
-    }
-    val resources = propfind(server, password, url, depth = 1)
-      .filterNot { it.url == url || it.url == "$url/" }
+    val request = Any()
     synchronized(listingCache) {
-      val now = System.currentTimeMillis()
-      listingCache.entries.removeAll { it.key == key || now - it.value.first >= LISTING_TTL_MS }
-      if (resources.size <= LISTING_CACHE_MAX_RESOURCES) {
-        var resourceCount = listingCache.values.sumOf { it.second.size }
-        while (listingCache.size >= LISTING_CACHE_MAX_ENTRIES || resourceCount + resources.size > LISTING_CACHE_MAX_RESOURCES) {
-          val oldest = listingCache.entries.minByOrNull { it.value.first } ?: break
-          resourceCount -= oldest.value.second.size
-          listingCache.remove(oldest.key)
-        }
-        listingCache[key] = now to resources
+      if (refresh) listingCache.remove(key)
+      val cached = listingCache[key]
+      if (cached != null && System.currentTimeMillis() - cached.first < LISTING_TTL_MS) {
+        return cached.second
+      }
+      listingRequests[key] = request
+    }
+    try {
+      val resources = propfind(server, password, url, depth = 1)
+        .filterNot { it.url == url || it.url == "$url/" }
+      kotlin.coroutines.coroutineContext.ensureActive()
+      synchronized(listingCache) {
+        if (listingRequests[key] === request) cacheListing(key, resources)
+      }
+      return resources
+    } finally {
+      synchronized(listingCache) {
+        if (listingRequests[key] === request) listingRequests.remove(key)
       }
     }
-    return resources
+  }
+
+  private fun cacheListing(key: String, resources: List<WebDavResource>) {
+    val now = System.currentTimeMillis()
+    listingCache.entries.removeAll { it.key == key || now - it.value.first >= LISTING_TTL_MS }
+    if (resources.size > LISTING_CACHE_MAX_RESOURCES) return
+    var resourceCount = listingCache.values.sumOf { it.second.size }
+    while (listingCache.size >= LISTING_CACHE_MAX_ENTRIES || resourceCount + resources.size > LISTING_CACHE_MAX_RESOURCES) {
+      val oldest = listingCache.entries.minByOrNull { it.value.first } ?: break
+      resourceCount -= oldest.value.second.size
+      listingCache.remove(oldest.key)
+    }
+    listingCache[key] = now to resources
   }
 
   /** Fresh backup listing; neither redirects nor foreign absolute hrefs can change its destination. */
@@ -202,6 +226,9 @@ public class WebDavClient {
     invalidateBackupListingsForServer(server.id)
     return propfindRequest(server, password, url.trimEnd('/') + "/", depth = 1, backup = true)
   }
+
+  internal suspend fun saveFolderResource(server: WebDavServer, password: String, url: String): WebDavResource? =
+    propfindRequest(server, password, url, depth = 0, backup = true).singleOrNull()
 
   /** Deletes the listed version of one backup URL. A missing file is already deleted. */
   public suspend fun delete(
@@ -256,12 +283,22 @@ public class WebDavClient {
     url: String,
     bytes: ByteArray,
     contentType: String,
+  ): Unit = putBody(server, password, url, bytes.toRequestBody(contentType.toMediaType()), createOnly = false)
+
+  private suspend fun putBody(
+    server: WebDavServer,
+    password: String,
+    url: String,
+    body: RequestBody,
+    createOnly: Boolean,
   ): Unit = withContext(Dispatchers.IO) {
     val builder = Request.Builder()
       .url(url)
-      .put(bytes.toRequestBody(contentType.toMediaType()))
+      .put(body)
+    if (createOnly) builder.header("If-None-Match", "*")
     preemptiveAuthHeader(server, password)?.let { builder.header("Authorization", it) }
     backupClientFor(server, password).await(builder.build()).use { response ->
+      if (createOnly && response.code == 403) throw DavSaveException(DavSaveException.Reason.WRITE_DENIED)
       when (response.code) {
         in 200..299 -> Unit
         401, 403 -> throw WebDavException.Auth(url)
@@ -289,6 +326,28 @@ public class WebDavClient {
     contentType: String,
     condition: WebDavWriteCondition,
     beforeCommit: suspend () -> Boolean,
+  ): Unit = stageAndMove(server, password, url, condition, beforeCommit) { temporaryUrl ->
+    put(server, password, temporaryUrl, bytes, contentType)
+  }
+
+  internal suspend fun saveFile(
+    server: WebDavServer,
+    password: String,
+    url: String,
+    body: RequestBody,
+    beforeCommit: suspend () -> Boolean,
+  ): Unit = stageAndMove(server, password, url, WebDavWriteCondition.Missing, beforeCommit, saving = true) { temporaryUrl ->
+    putBody(server, password, temporaryUrl, body, createOnly = true)
+  }
+
+  private suspend fun stageAndMove(
+    server: WebDavServer,
+    password: String,
+    url: String,
+    condition: WebDavWriteCondition,
+    beforeCommit: suspend () -> Boolean,
+    saving: Boolean = false,
+    stage: suspend (String) -> Unit,
   ): Unit = withContext(Dispatchers.IO) {
     val targetUrl = url.toHttpUrl()
     val destination = targetUrl.toString()
@@ -297,8 +356,25 @@ public class WebDavClient {
       .addPathSegment(".timbre-${java.util.UUID.randomUUID()}.upload")
       .build().toString()
     var committed = false
+    var cleanUp = !saving
     try {
-      put(server, password, temporaryUrl, bytes, contentType)
+      try {
+        stage(temporaryUrl)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: WebDavException) {
+        // The server answered with an error status without creating the
+        // staging file; a DELETE would only add a pointless round trip.
+        throw e
+      } catch (e: DavSaveException) {
+        throw e
+      } catch (e: IOException) {
+        // A network failure mid-upload can leave a partial staging file on
+        // the server - try to remove it even when this is a saving transfer.
+        cleanUp = true
+        throw e
+      }
+      cleanUp = true
       if (!beforeCommit()) throw IOException("The backup destination changed before commit")
       val builder = Request.Builder().url(temporaryUrl)
         .method("MOVE", null)
@@ -311,15 +387,19 @@ public class WebDavClient {
       }
       preemptiveAuthHeader(server, password)?.let { builder.header("Authorization", it) }
       backupClientFor(server, password).await(builder.build()).use { response ->
+        if (saving && response.code == 403) throw DavSaveException(DavSaveException.Reason.WRITE_DENIED)
         when (response.code) {
           200, 201, 204 -> committed = true
           401, 403 -> throw WebDavException.Auth(url)
-          405, 501 -> throw IOException("The backup server does not support WebDAV MOVE. The existing backup was kept.")
+          405, 501 -> {
+            if (saving) throw WebDavException.Http(response.code, url)
+            throw IOException("The backup server does not support WebDAV MOVE. The existing backup was kept.")
+          }
           else -> throw WebDavException.Http(response.code, url)
         }
       }
     } finally {
-      if (!committed) {
+      if (!committed && cleanUp) {
         // Clean only our unique staging file, including after cancellation. Never delete the target.
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
           val _ = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
@@ -331,6 +411,77 @@ public class WebDavClient {
               Logger.w(e, "Could not remove a staged backup")
             }
           }
+        }
+      }
+    }
+  }
+
+  internal suspend fun downloadTrackFile(
+    server: WebDavServer,
+    password: String,
+    url: String,
+    target: File,
+    expected: Long,
+    limit: Long = Long.MAX_VALUE,
+  ) {
+    val request = Request.Builder().url(url).header("Accept-Encoding", "identity").header("Cache-Control", "no-cache")
+    preemptiveAuthHeader(server, password)?.let { request.header("Authorization", it) }
+    val call = backupClientFor(server, password).newCall(request.build())
+    call.awaitResponse().use { response ->
+      when (response.code) {
+        200 -> Unit
+        401, 403 -> throw DavSaveException(DavSaveException.Reason.AUTH)
+        404 -> throw DavSaveException(DavSaveException.Reason.MISSING)
+        in 500..599 -> throw DavSaveException(DavSaveException.Reason.NETWORK)
+        else -> throw DavSaveException(DavSaveException.Reason.UNSUPPORTED)
+      }
+      val length = response.body.contentLength()
+      if (response.header("Content-Range") != null || !(response.header("Content-Encoding") ?: "identity").equals("identity", true) ||
+        length == 0L || length > limit || (expected > 0 && length >= 0 && length != expected)
+      ) throw DavSaveException(DavSaveException.Reason.UNSUPPORTED)
+      kotlinx.coroutines.coroutineScope {
+        val download = async(Dispatchers.IO) {
+          val input = response.body.byteStream()
+          val buffer = ByteArray(64 * 1024)
+          val required = expected.takeIf { it > 0 } ?: length
+          var total = 0L
+          target.outputStream().use { output ->
+            while (true) {
+              ensureActive()
+              val count = input.read(buffer)
+              if (count == -1) break
+              total += count
+              if (total > limit || (required > 0 && total > required)) throw IOException("Unexpected track length")
+              output.write(buffer, 0, count)
+            }
+          }
+          if (total == 0L || (required > 0 && total != required)) throw IOException("Incomplete track")
+        }
+        try {
+          download.await()
+        } finally {
+          if (!kotlin.coroutines.coroutineContext.isActive) call.cancel()
+        }
+      }
+    }
+  }
+
+  internal suspend fun readTrackHeader(server: WebDavServer, password: String, url: String): ByteArray? {
+    val request = Request.Builder().url(url)
+      .header("Range", "bytes=0-${MAX_ID3_BYTES - 1}")
+      .header("Accept-Encoding", "identity")
+    preemptiveAuthHeader(server, password)?.let { request.header("Authorization", it) }
+    val call = backupClientFor(server, password).newCall(request.build())
+    return call.awaitResponse().use { response ->
+      if (response.code != 200 && !(response.code == 206 && response.header("Content-Range")?.startsWith("bytes 0-") == true)) {
+        return@use null
+      }
+      kotlinx.coroutines.coroutineScope {
+        val read = async(Dispatchers.IO) { response.body.byteStream().readId3Header() }
+        try {
+          read.await()
+        } finally {
+          if (!kotlin.coroutines.coroutineContext.isActive || response.code == 200) call.cancel()
         }
       }
     }
@@ -520,16 +671,18 @@ public class WebDavClient {
     if (backup) builder.header("Cache-Control", "no-cache")
     val request = builder.build()
     val transport = if (backup) backupClientFor(server, password) else clientFor(server, password)
-    transport.await(request).use { response ->
+    val call = transport.newCall(request)
+    call.awaitResponse().use { response ->
       when (response.code) {
         207 -> {
-          val body = readBoundedBody(response, url)
+          val body = readBoundedBody(response, url, call)
           if (backup) validateBackupHrefs(body, url)
           MultiStatusParser.parse(
             StringReader(body),
             baseUrl = url,
             rootUrl = rootUrl(url),
             skipSelf = depth == 1,
+            allowUnnamedRoot = backup && depth == 0,
           )
         }
         401, 403 -> throw WebDavException.Auth(url)
@@ -547,6 +700,7 @@ public class WebDavClient {
   private suspend fun readBoundedBody(
     response: Response,
     url: String,
+    call: Call,
   ): String {
     if (response.body.contentLength() > MAX_MULTISTATUS_BYTES) {
       throw IOException("The DAV listing at $url exceeds the size limit")
@@ -573,7 +727,7 @@ public class WebDavClient {
       try {
         read.await()
       } finally {
-        if (!kotlin.coroutines.coroutineContext.isActive) read.cancel()
+        if (!kotlin.coroutines.coroutineContext.isActive) call.cancel()
       }
     }
   }
@@ -665,6 +819,13 @@ public class WebDavClient {
 }
 
 private val invalidBackupPercentEscape = Regex("%(?![0-9a-fA-F]{2})")
+
+internal fun strictBackupUrl(value: String): okhttp3.HttpUrl? {
+  val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return null
+  if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null
+  if (!uri.rawPath.orEmpty().split('/').all(::isSafeBackupPathSegment)) return null
+  return value.toHttpUrlOrNull()
+}
 
 internal fun isSafeBackupPathSegment(segment: String): Boolean {
   return generateSequence(segment) { value ->

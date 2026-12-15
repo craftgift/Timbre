@@ -1,5 +1,6 @@
 package voice.core.webdav
 
+import androidx.datastore.core.DataStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -11,6 +12,7 @@ import org.junit.runner.RunWith
 import voice.core.common.RemoteLibraryMutationGate
 import voice.core.data.BookId
 import voice.core.data.repo.RemoteUrlMigration
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -90,17 +92,53 @@ class WebDavFolderMappingTest {
     assertEquals(BookId("$ROOT/old-book"), fixture.current.data.first())
   }
 
-  private class Fixture(initial: List<WebDavBookSource> = emptyList()) {
-    val sources = MemoryDataStore(initial)
+  @Test
+  fun `orphan removal is scoped to the missing server URL and mode`() = runTest {
+    val orphan = WebDavBookSource("gone", "$ROOT/Library/", "Gone", WebDavBookSource.Mode.SingleBook)
+    val preserved = listOf(orphan.copy(serverId = ID), orphan.copy(mode = WebDavBookSource.Mode.LibraryRoot), orphan.copy(url = ROOT))
+    val fixture = Fixture(preserved + orphan)
+    fixture.library.removeBookSource(orphan.copy(url = "$ROOT/Library"))
+    assertEquals(preserved, fixture.sources.data.first())
+    assertFailsWith<IllegalArgumentException> {
+      fixture.library.removeBookSource(orphan.copy(serverId = ID, url = "${ROOT}2/Library"))
+    }
+  }
+
+  @Test
+  fun `failed mapping cleanup leaves the server available for retry`() = runTest {
+    val mapping = WebDavBookSource(ID, ROOT, "NAS", WebDavBookSource.Mode.LibraryRoot)
+    val other = mapping.copy(serverId = "other")
+    val store = MemoryDataStore(listOf(mapping, other))
+    var fail = true
+    val sources = object : DataStore<List<WebDavBookSource>> by store {
+      override suspend fun updateData(transform: suspend (List<WebDavBookSource>) -> List<WebDavBookSource>): List<WebDavBookSource> {
+        if (fail) throw IOException("write failed")
+        return store.updateData(transform)
+      }
+    }
+    val fixture = Fixture(sources = sources)
+    assertFailsWith<IOException> { fixture.library.deleteServer(ID) }
+    assertEquals(ID, fixture.library.server(ID)?.id)
+    assertEquals(listOf(mapping, other), store.data.first())
+    fail = false
+    fixture.library.deleteServer(ID)
+    assertEquals(null, fixture.library.server(ID))
+    assertEquals(listOf(other), store.data.first())
+  }
+
+  private class Fixture(
+    initial: List<WebDavBookSource> = emptyList(),
+    val sources: DataStore<List<WebDavBookSource>> = MemoryDataStore(initial),
+  ) {
     val current = MemoryDataStore<BookId?>(BookId("$ROOT/old-book"))
-    val client = mockk<WebDavClient>()
+    val client = mockk<WebDavClient>(relaxUnitFun = true)
     private val migration = mockk<RemoteUrlMigration> { coEvery { pending(any()) } returns emptyList() }
     val library = WebDavLibrary(
       serversStore = MemoryDataStore(listOf(WebDavServer(ID, "NAS", ROOT, "user", "secret"))),
       sourcesStore = sources,
       secrets = testWebDavSecrets(),
       client = client,
-      resolver = mockk(),
+      resolver = mockk(relaxUnitFun = true),
       remoteUrlMigration = migration,
       currentBookStore = current,
       mutationGate = RemoteLibraryMutationGate(),

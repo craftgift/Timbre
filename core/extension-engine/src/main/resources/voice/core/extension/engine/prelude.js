@@ -151,6 +151,27 @@
   globalThis.aesEcbDecrypt = (data, key) =>
     bytesFromB64(host('__aesEcbDecryptB64')(typeof data === 'string' ? data : b64FromBytes(data), keyToB64(key)));
 
+  // AES-CBC (PKCS#5). NetEase's weapi signs with two chained CBC passes; the
+  // second pass re-encrypts the base64 of the first, so both directions are
+  // exposed and both accept strings or byte arrays.
+  globalThis.aesCbcEncrypt = (data, key, iv) =>
+    bytesFromB64(host('__aesCbcEncryptB64')(toB64(data), keyToB64(key), keyToB64(iv)));
+  globalThis.aesCbcDecrypt = (data, key, iv) =>
+    bytesFromB64(host('__aesCbcDecryptB64')(
+      typeof data === 'string' ? data : b64FromBytes(data),
+      keyToB64(key),
+      keyToB64(iv),
+    ));
+
+  // Textbook RSA (no padding), returning the block sized to the modulus.
+  // `encSecKey` in weapi is exactly this: reversed secret key → m^e mod n.
+  globalThis.rsaEncrypt = (data, modulusHex, exponentHex) =>
+    bytesFromB64(host('__rsaEncryptB64')(
+      toB64(data),
+      String(modulusHex),
+      String(exponentHex || '010001'),
+    ));
+
   globalThis.aesGcmEncrypt = (key, nonce, data) =>
     bytesFromB64(host('__aesGcmEncryptB64')(keyToB64(key), b64FromBytes(nonce), toB64(data)));
   globalThis.aesGcmDecrypt = (key, nonce, cipherWithTag) =>
@@ -186,6 +207,47 @@
   globalThis.urlDecode = (text) => host('__urlDecode')(String(text));
   globalThis.log = (...args) => host('__log')(args.map((a) => String(a)).join(' '));
 
+  // HTML scraping. The selector runs host-side (jsoup); the script only names
+  // the fields it wants, which keeps a whole DOM off the JNI boundary.
+  //   htmlSelect(html, { list: '.list li', base, fields: { id: 'a@href', title: 'h3@text' } })
+  // Field syntax: "selector@attribute", "@text" (element itself), or a bare
+  // selector meaning its text. href/src come back absolute when `base` is given.
+  globalThis.htmlSelect = (html, opts) => {
+    const options = opts || {};
+    return JSON.parse(
+      host('__htmlSelect')(
+        String(html == null ? '' : html),
+        String(options.list || 'body'),
+        String(options.base || ''),
+        JSON.stringify(options.fields || {}),
+      ),
+    );
+  };
+
+  globalThis.htmlText = (html) => host('__htmlText')(String(html == null ? '' : html));
+
+  // Cooperative pacing for hosts that throttle (see __sleep on the Kotlin side).
+  globalThis.sleep = async (ms) => { await host('__sleep')(ms | 0); };
+
+  // ---------- host session (optional) ----------
+  // Every helper degrades to a no-op when the host does not provide the
+  // binding, so the same script runs on hosts with and without login support.
+  // Sources written for ShunSources already guard with `typeof host.cookies`.
+  globalThis.cookies = (url) =>
+    typeof globalThis.__cookies === 'function' ? String(globalThis.__cookies(String(url))) : '';
+
+  globalThis.getPref = (key, defaultValue) => {
+    if (typeof globalThis.__getPref !== 'function') return defaultValue;
+    const value = globalThis.__getPref(String(key));
+    return value === undefined || value === null || value === '' ? defaultValue : String(value);
+  };
+
+  globalThis.setPref = (key, value) => {
+    if (typeof globalThis.__setPref === 'function') {
+      globalThis.__setPref(String(key), value === undefined || value === null ? '' : String(value));
+    }
+  };
+
   globalThis.http = {
     get: async (url, options = {}) =>
       JSON.parse(await host('__httpRequest')('GET', String(url), JSON.stringify(options))),
@@ -196,7 +258,9 @@
   // ---------- host-facing hooks ----------
   globalThis.__invoke = async (stage, paramsJson) => {
     if (!registered) throw new Error('源脚本未调用 registerSource');
-    const fn = registered[stage];
+    // The login check lives on `checkLogin()`, not on a stage named `login`,
+    // so the host can drive every entry point through one call shape.
+    const fn = stage === 'login' ? registered.checkLogin : registered[stage];
     if (typeof fn !== 'function') throw new Error('该源未实现 ' + stage + '()');
     const params = paramsJson ? JSON.parse(paramsJson) : {};
     const result = await fn.call(registered, params);
@@ -230,6 +294,14 @@
       search: typeof registered.search === 'function',
       chapters: typeof registered.chapters === 'function',
       audio: typeof registered.audio === 'function',
+      // Login contract. Old scripts omit both fields, which reads as "no
+      // login" and keeps them byte-identical in behavior.
+      loginUrl: typeof registered.loginUrl === 'string' ? registered.loginUrl : '',
+      loginDesktop: registered.loginDesktop === true,
+      // Optional second login page (usually the desktop variant) for sites
+      // whose mobile page hides the form behind an "open in app" overlay.
+      loginAltUrl: typeof registered.loginAltUrl === 'string' ? registered.loginAltUrl : '',
+      canCheckLogin: typeof registered.checkLogin === 'function',
     });
   };
 })();

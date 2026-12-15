@@ -12,6 +12,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -49,7 +50,6 @@ class CloudDriveBrowseViewModelTest {
     coEvery { library.browse("account", any()) } returns listOf(folder, audio10, audio2)
     coEvery { library.mapFolder(any(), any()) } returns Unit
     every { library.mappings() } returns flowOf(emptyList())
-    every { library.bookId(any(), any()) } returns BookId("cloud://quark/account/0")
     coEvery { playback.prepare(any(), any(), any(), any()) } returns book
   }
 
@@ -92,11 +92,10 @@ class CloudDriveBrowseViewModelTest {
   fun `audio click prepares naturally sorted current listing then opens paused player`() = runTest {
     val model = model()
     model.open(audio10)
-    // the playback screen is opened first and assembles under its loading state
     coVerifyOrder {
-      navigator.goTo(Destination.Playback(BookId("cloud://quark/account/0")))
       val _ = playback.prepare("account", root, listOf(folder, audio2, audio10), audio10)
       player.playBook(book, autoPlay = false)
+      navigator.goTo(Destination.Playback(bookId))
     }
     coVerify(exactly = 0) { val _ = library.browse("account", "folder") }
     model.stop()
@@ -174,8 +173,7 @@ class CloudDriveBrowseViewModelTest {
     val _ = prepared.complete(book)
     testScheduler.runCurrent()
     coVerify(exactly = 0) { player.playBook(any(), any()) }
-    // the screen opened before the folder assembled, so cancelling walks back
-    verify(exactly = 1) { navigator.goTo(any()) }
+    verify(exactly = 0) { navigator.goTo(any()) }
     verify(exactly = 1) { navigator.goBack() }
   }
 
@@ -188,13 +186,47 @@ class CloudDriveBrowseViewModelTest {
     model.stop()
     val _ = prepared.complete(Unit)
     testScheduler.runCurrent()
-    // leaving the browse screen cancels the assembly; the already-opened
-    // playback screen keeps its loading state, no walk-back happens
-    verify(exactly = 1) { navigator.goTo(any()) }
+    verify(exactly = 0) { navigator.goTo(any()) }
     verify(exactly = 0) { navigator.goBack() }
-    // playBook was entered before the cancellation landed; the await never
-    // completes, so nothing actually plays
     coVerify(exactly = 1) { player.playBook(any(), any()) }
+  }
+
+  @Test
+  fun `slow handoff stays busy until player is ready and opens once`() = runTest {
+    val ready = CompletableDeferred<Unit>()
+    coEvery { player.playBook(any(), any()) } coAnswers { ready.await() }
+    val model = model()
+    model.open(audio2)
+    model.open(audio10)
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
+      assertEquals(true, awaitItem().busy)
+      verify(exactly = 0) { navigator.goTo(any()) }
+      val _ = ready.complete(Unit)
+      assertEquals(false, awaitItem().busy)
+      verify(exactly = 1) { navigator.goTo(Destination.Playback(bookId)) }
+      coVerify(exactly = 1) { player.playBook(book, autoPlay = false) }
+    }
+    model.stop()
+  }
+
+  @Test
+  fun `manual refresh bypasses cache and late mapping lookup cannot restore stale entries`() = runTest {
+    val oldMapping = CompletableDeferred<Unit>()
+    val model = model()
+    every { library.mappings() } returns flow {
+      withContext(NonCancellable) { oldMapping.await() }
+      emit(emptyList())
+    } andThen flowOf(emptyList())
+    coEvery { library.browse("account", "0", refresh = true) } returns listOf(audio2) andThen listOf(audio10)
+    model.retry()
+    model.retry()
+    val _ = oldMapping.complete(Unit)
+    testScheduler.runCurrent()
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
+      assertEquals(listOf(audio10), awaitItem().entries)
+    }
+    coVerify(exactly = 2) { val _ = library.browse("account", "0", refresh = true) }
+    model.stop()
   }
 
   @Test
@@ -221,9 +253,8 @@ class CloudDriveBrowseViewModelTest {
     val model = model()
     model.open(audio2)
     coVerify(exactly = 0) { player.playBook(any(), any()) }
-    // the screen opened before the folder assembled; the failure walks back
-    verify(exactly = 1) { navigator.goTo(any()) }
-    verify(exactly = 1) { navigator.goBack() }
+    verify(exactly = 0) { navigator.goTo(any()) }
+    verify(exactly = 0) { navigator.goBack() }
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
       assertEquals(CloudDriveError.Network, awaitItem().error)
     }

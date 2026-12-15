@@ -1,0 +1,12 @@
+<resources>
+    <string name="save_action_saved">Saved to “%1$s”</string>
+    <string name="save_action_partial">Audio saved. Some lyrics or artwork could not be saved.</string>
+    <string name="save_action_conflict">A file named “%1$s” already exists. Kept the original.</string>
+    <string name="save_action_selected">Save folder set to “%1$s”.</string>
+    <string name="save_action_running">This track is already being saved.</string>
+    <string name="save_action_unsupported">This audio or destination does not support saving.</string>
+    <string name="save_action_unwritable">Cannot write to this folder. Long press the save button to choose another folder.</string>
+    <string name="save_action_unavailable">This track is no longer available. Try again.</string>
+    <string name="save_action_picker_missing">No system folder picker is available.</string>
+    <string name="save_action_failed">Could not save the track. Try again.</string>
+</resources>

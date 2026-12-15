@@ -6,11 +6,18 @@ import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 import voice.core.common.serialization.UriSerializer
 import voice.core.data.BookId
+import voice.core.data.ChapterId
 
 sealed interface Destination {
 
   @Serializable
-  data class Playback(val bookId: BookId) : Compose {
+  data class Playback(
+    val bookId: BookId,
+    @kotlinx.serialization.Transient val initialChapter: ChapterId? = null,
+  ) : Compose {
+    @kotlinx.serialization.Transient
+    val preparation = initialChapter?.let { kotlinx.coroutines.CompletableDeferred<Boolean>() }
+
     override val trackingName: String get() = "Playback"
   }
 
@@ -173,6 +180,15 @@ sealed interface Destination {
   @Serializable
   data object JdrExtensionSources : Compose {
     override val trackingName: String get() = "JdrExtensionSources"
+  }
+
+  /** WebView login page of one extension source, e.g. Ximalaya. */
+  @Serializable
+  data class ExtensionLogin(
+    val sourceId: String,
+    val origin: Origin,
+  ) : Compose {
+    override val trackingName: String = "ExtensionLogin"
   }
 
   @Serializable

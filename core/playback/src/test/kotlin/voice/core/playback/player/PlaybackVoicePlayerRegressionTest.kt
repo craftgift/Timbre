@@ -168,6 +168,7 @@ class PlaybackVoicePlayerRegressionTest {
       player = delegate,
       repo = repo,
       currentBookStoreId = MemoryDataStore<BookId?>(book.id),
+      playbackModes = MemoryDataStore(emptyMap<String, Int>()),
       seekTimeStore = MemoryDataStore(2),
       btSkipToChapterStore = MemoryDataStore(true),
       autoRewindAmountStore = rewind,

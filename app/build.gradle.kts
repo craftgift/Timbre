@@ -120,15 +120,6 @@ android {
     warningsAsErrors = providers.gradleProperty("voice.warningsAsErrors").get().toBooleanStrict()
   }
 
-  androidResources {
-    // aapt2 drops ignored assets from the apk; packaging.resources.excludes only
-    // filters java resources in AGP 9, so assets need this instead.
-    // The public suffix list is only read by a cookie jar, which this app never installs.
-    // Keep aapt2's default ignore list, then add the table.
-    ignoreAssetsPattern =
-      "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~:!PublicSuffixDatabase.list"
-  }
-
   packaging {
     // deflate the .so files inside the apk: the download size is what users
     // see (quickjs alone is 1.6mb raw across two abis), and install-time
@@ -156,8 +147,7 @@ android {
       "META-INF/androidx/lifecycle/lifecycle-common-java8/LICENSE.txt",
       "META-INF/androidx/paging/paging-common-ktx/LICENSE.txt",
       "META-INF/androidx/room/room-common/LICENSE.txt",
-      // NOTE: packaging.resources.excludes only filters java resources in AGP 9;
-      // assets are handled by androidResources.ignoreAssetsPattern above.
+      // Keep OkHttp's public suffix asset for domain validation in cloud providers.
       // baseline.prof/profm are injected after packaging and are kept on purpose
       // for cold-start performance.
     )
@@ -232,6 +222,7 @@ dependencies {
   implementation(projects.core.tianyi)
   implementation(projects.features.cloudDrive)
   implementation(projects.core.autobackup)
+  implementation(projects.core.collectionSave)
   implementation(projects.core.online)
   implementation(projects.core.podcast)
   implementation(projects.core.extension)

@@ -1,0 +1,13 @@
+{
+  "id": "org.example.sdk.stream",
+  "name": "SDK 推荐流示例",
+  "version": "1.0.0",
+  "sources": [{
+    "id": "sdk-stream",
+    "name": "SDK 推荐流",
+    "description": "按游标持续生成推荐条目，音频地址为占位。",
+    "script": "source.js",
+    "capabilities": ["search", "chapters", "audio", "chapterPaging"],
+    "chapterPagingOptions": {"pageSize": 3, "prefetchDistance": 1}
+  }]
+}

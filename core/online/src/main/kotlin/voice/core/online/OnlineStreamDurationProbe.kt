@@ -117,6 +117,12 @@ public object OnlineStreamDurationProbe {
     return base * frame.bitrateKbps * 1000 / frame.sampleRate + padding
   }
 
+  internal fun mp3FrameLength(head: ByteArray): Int? {
+    if (head.size < 4 || head[0] != 0xff.toByte() || (head[1].toInt() and 0xe0) != 0xe0) return null
+    val frame = decodeFrame(head, 0) ?: return null
+    return frameLengthBytes(head, 0, frame)
+  }
+
   private fun decodeFrame(
     head: ByteArray,
     i: Int,

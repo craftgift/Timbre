@@ -1,5 +1,6 @@
 package voice.core.extension.engine.crypto
 
+import java.math.BigInteger
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -7,6 +8,7 @@ import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -46,6 +48,56 @@ public object CryptoOps {
     val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
     cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"))
     return cipher.doFinal(data)
+  }
+
+  /**
+   * AES-CBC with PKCS#5 padding. NetEase's `weapi` signs requests with two
+   * chained CBC passes, which plain ECB could not express.
+   */
+  public fun aesCbcEncrypt(
+    data: ByteArray,
+    key: ByteArray,
+    iv: ByteArray,
+  ): ByteArray {
+    val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+    cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+    return cipher.doFinal(data)
+  }
+
+  public fun aesCbcDecrypt(
+    data: ByteArray,
+    key: ByteArray,
+    iv: ByteArray,
+  ): ByteArray {
+    val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+    cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+    return cipher.doFinal(data)
+  }
+
+  /**
+   * Textbook RSA (`m^e mod n`) without padding, which is what NetEase's
+   * `encSecKey` expects: the reversed 16-byte secret key, left padded to the
+   * modulus width. Padding schemes (PKCS#1 v1.5, OAEP) would produce a block
+   * the server rejects, so this deliberately bypasses `javax.crypto.Cipher`.
+   *
+   * @param modulusHex big-endian modulus, hex without `0x`
+   * @param exponentHex public exponent, hex without `0x` (usually `010001`)
+   */
+  public fun rsaEncryptNoPadding(
+    data: ByteArray,
+    modulusHex: String,
+    exponentHex: String,
+  ): ByteArray {
+    val modulus = BigInteger(modulusHex.replace(" ", ""), 16)
+    val exponent = BigInteger(exponentHex.replace(" ", ""), 16)
+    val message = BigInteger(1, data)
+    require(message < modulus) { "RSA 明文长度超过模数" }
+    val blockSize = (modulus.bitLength() + 7) / 8
+    val result = message.modPow(exponent, modulus).toByteArray()
+    // BigInteger.toByteArray() keeps the sign bit, so strip a leading zero and
+    // left-pad back to the modulus width: callers base64 this into encSecKey.
+    val unsigned = if (result.size > 1 && result[0] == 0.toByte()) result.copyOfRange(1, result.size) else result
+    return if (unsigned.size >= blockSize) unsigned else ByteArray(blockSize - unsigned.size) + unsigned
   }
 
   /** Returns ciphertext with the 16-byte GCM tag appended. */

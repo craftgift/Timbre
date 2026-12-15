@@ -7,6 +7,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -569,6 +570,83 @@ class ShelfCollectionsUiTest {
     coVerify(exactly = 1) { store.forgetCloudCovers(listOf(cloud.tileKey)) }
     assertEquals(listOf(cloud), removed)
     assertEquals(ShelfCollectionMessage.Removed(folders = 1, clouds = 1), ui.message)
+  }
+
+  @Test
+  fun `failed shortcut leaves its cover intact and later removals still run`() = runTest {
+    val failed = cloud.copy(entry = cloud.entry.copy(id = "two"))
+    val last = cloud.copy(entry = cloud.entry.copy(id = "three"))
+    val store = mockk<ShelfCollectionsStore>(relaxed = true) {
+      every { state } returns MutableStateFlow(ShelfCollectionsState(listOf(folder)))
+    }
+    val ui = ShelfCollectionsUi(
+      store,
+      mutableStateOf(null),
+      backgroundScope,
+      cloudState = mutableStateOf(listOf(cloud, failed, last)),
+      onRemoveCloud = { if (it == failed) throw IOException() },
+    )
+    runCurrent()
+    ui.manageFolders()
+    ui.selectAllFoldersForDeletion()
+    ui.confirmSelectedFolderDeletion()
+    ui.deleteSelectedFolders()
+    runCurrent()
+
+    coVerify(exactly = 1) { store.forgetCloudCovers(listOf(cloud.tileKey, last.tileKey)) }
+    assertEquals(ShelfCollectionMessage.Removed(folders = 1, clouds = 2, failed = 1), ui.message)
+    assertNull(ui.dialog)
+    assertFalse(ui.busy)
+  }
+
+  @Test
+  fun `cancelled removal stops the batch and only clears completed covers`() = runTest {
+    val cancelled = cloud.copy(entry = cloud.entry.copy(id = "two"))
+    val last = cloud.copy(entry = cloud.entry.copy(id = "three"))
+    val attempts = mutableListOf<CloudDriveMapping>()
+    val store = mockk<ShelfCollectionsStore>(relaxed = true) {
+      every { state } returns MutableStateFlow(ShelfCollectionsState())
+    }
+    val ui = ShelfCollectionsUi(
+      store,
+      mutableStateOf(null),
+      backgroundScope,
+      cloudState = mutableStateOf(listOf(cloud, cancelled, last)),
+      onRemoveCloud = {
+        attempts += it
+        if (it == cancelled) throw CancellationException()
+      },
+    )
+    runCurrent()
+    ui.manageFolders()
+    ui.selectAllFoldersForDeletion()
+    ui.confirmSelectedFolderDeletion()
+    ui.deleteSelectedFolders()
+    runCurrent()
+
+    assertEquals(listOf(cloud, cancelled), attempts)
+    coVerify(exactly = 1) { store.forgetCloudCovers(listOf(cloud.tileKey)) }
+    assertNull(ui.message)
+    assertFalse(ui.busy)
+  }
+
+  @Test
+  fun `folder and cover failures do not hide a successful shortcut removal`() = runTest {
+    val store = mockk<ShelfCollectionsStore>(relaxed = true) {
+      every { state } returns MutableStateFlow(ShelfCollectionsState(listOf(folder)))
+      coEvery { deleteAll(any()) } throws IOException()
+      coEvery { forgetCloudCovers(any()) } throws IOException()
+    }
+    val ui = ShelfCollectionsUi(store, mutableStateOf(folder.id), backgroundScope, cloudState = mutableStateOf(listOf(cloud)))
+    runCurrent()
+    ui.manageFolders()
+    ui.selectAllFoldersForDeletion()
+    ui.confirmSelectedFolderDeletion()
+    ui.deleteSelectedFolders()
+    runCurrent()
+
+    assertEquals(folder, ui.activeFolder)
+    assertEquals(ShelfCollectionMessage.Removed(folders = 0, clouds = 1, failed = 1, coversCleared = false), ui.message)
   }
 
   @Test

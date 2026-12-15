@@ -21,7 +21,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import voice.core.data.Book
 import voice.core.data.BookId
 import voice.core.data.ChapterId
@@ -1313,13 +1312,6 @@ public class WebDavBackupService(
     val basePath = base.encodedPath.trimEnd('/')
     val folderPath = folder.encodedPath.trimEnd('/')
     return folderPath == basePath || folderPath.startsWith("$basePath/")
-  }
-
-  private fun strictBackupUrl(value: String): HttpUrl? {
-    val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return null
-    if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null
-    if (!uri.rawPath.orEmpty().split('/').all(::isSafeBackupPathSegment)) return null
-    return value.toHttpUrlOrNull()
   }
 
   private fun bookContributors(): List<ShelfBackupContributor> {

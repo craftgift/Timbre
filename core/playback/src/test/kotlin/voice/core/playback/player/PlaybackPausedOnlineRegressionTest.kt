@@ -184,6 +184,7 @@ class PlaybackPausedOnlineRegressionTest {
       player = engine,
       repo = repository,
       currentBookStoreId = MemoryDataStore<BookId?>(online.id),
+      playbackModes = MemoryDataStore(emptyMap<String, Int>()),
       seekTimeStore = MemoryDataStore(2),
       btSkipToChapterStore = MemoryDataStore(true),
       autoRewindAmountStore = MemoryDataStore(0),

@@ -12,6 +12,7 @@ import okhttp3.OkHttpClient
 import voice.core.extension.engine.ExtensionSourceMeta
 import voice.core.extension.engine.JsSourceEngine
 import voice.core.extension.engine.OkHttpSandboxHttp
+import voice.core.extension.engine.SourceHostHooks
 import voice.core.logging.api.Logger
 import java.io.File
 import java.security.SecureRandom
@@ -29,7 +30,10 @@ import javax.net.ssl.X509TrustManager
  */
 @Inject
 @SingleIn(AppScope::class)
-public class ExtensionEngineProvider(private val manager: ExtensionManager) {
+public class ExtensionEngineProvider(
+  private val manager: ExtensionManager,
+  private val session: ExtensionSessionStore,
+) {
 
   private val mutex = Mutex()
   private val engines = HashMap<String, CachedEngine>()
@@ -61,18 +65,30 @@ public class ExtensionEngineProvider(private val manager: ExtensionManager) {
       }
     }
 
+    val dir = manager.packageDir(pkg.manifest.id)
+    val meta = pkg.manifest.sources.firstOrNull { it.id == sourceId }
+    val stamp = if (meta == null) 0L else scriptStamp(dir, meta)
+
     val cached = mutex.withLock { engines[sourceId] }
-    val entry = if (cached != null && cached.installedAtMillis == pkg.installedAtMillis) {
+    val entry = if (
+      cached != null &&
+      cached.installedAtMillis == pkg.installedAtMillis &&
+      cached.scriptStamp == stamp
+    ) {
       cached
     } else {
       mutex.withLock {
         val current = engines[sourceId]
-        if (current != null && current.installedAtMillis == pkg.installedAtMillis) {
+        if (
+          current != null &&
+          current.installedAtMillis == pkg.installedAtMillis &&
+          current.scriptStamp == stamp
+        ) {
           current
         } else {
           current?.engine?.close()
           val created = create(sourceId, pkg)
-          CachedEngine(created, pkg.installedAtMillis).also { engines[sourceId] = it }
+          CachedEngine(created, pkg.installedAtMillis, stamp).also { engines[sourceId] = it }
         }
       }
     }
@@ -98,13 +114,21 @@ public class ExtensionEngineProvider(private val manager: ExtensionManager) {
           .getOrNull()
       }
     }
+    // Login plumbing is injected per source: the jar and the settings belong
+    // to this source only, so one source can never read another's session.
+    val jar = session.cookieJar(sourceId)
     return JsSourceEngine.create(
       sourceId = sourceId,
       script = script,
       scriptName = meta.script,
-      http = OkHttpSandboxHttp(if (pkg.manifest.allowInsecure) insecureClient else secureClient),
+      http = OkHttpSandboxHttp(if (pkg.manifest.allowInsecure) insecureClient else secureClient, jar),
       log = { line -> Logger.i("[$SOURCE_PREFIX$sourceId] $line") },
       additionalScripts = recommenderScripts,
+      hostHooks = SourceHostHooks(
+        cookies = { url -> jar.get(url) },
+        getPref = { key -> session.pref(sourceId, key) },
+        setPref = { key, value -> session.setPref(sourceId, key, value) },
+      ),
     )
   }
 
@@ -145,9 +169,37 @@ public class ExtensionEngineProvider(private val manager: ExtensionManager) {
     override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
   }
 
+  /**
+   * Cheap content fingerprint of a source's scripts: every file the engine will
+   * evaluate contributes its size and mtime, so re-importing a package (which
+   * rewrites those files) always produces a different stamp.
+   */
+  private fun scriptStamp(
+    dir: File,
+    meta: ExtensionSourceMeta,
+  ): Long {
+    val files = buildList {
+      add(File(dir, meta.script))
+      meta.recommenders.forEach { add(File(dir, it.script)) }
+    }
+    return files.fold(17L) { acc, file ->
+      val length = if (file.exists()) file.length() else 0L
+      val modified = if (file.exists()) file.lastModified() else 0L
+      acc * 31 + (length xor modified)
+    }
+  }
+
   private data class CachedEngine(
     val engine: JsSourceEngine,
     val installedAtMillis: Long,
+    /**
+     * Size + mtime of the scripts this engine was built from. The install
+     * timestamp alone proved unreliable in practice — a re-import sometimes
+     * left the cached runtime serving the previous script until the process
+     * was killed. Keying on the files themselves makes "package changed ⇒
+     * engine rebuilt" true by construction.
+     */
+    val scriptStamp: Long,
     val callMutex: Mutex = Mutex(),
   )
 

@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation" tools:locale="en">
+    <string name="playback.save_to_folder">Save to folder</string>
+    <string name="playback.change_save_folder">Change save folder</string>
+    <string name="playback.mode.sequential">Playback mode: sequential</string>
+    <string name="playback.mode.shuffle">Playback mode: shuffle</string>
+    <string name="playback.mode.repeat_all">Playback mode: repeat all</string>
+    <string name="playback.mode.changed.sequential">Switched to sequential playback</string>
+    <string name="playback.mode.changed.shuffle">Switched to shuffle playback</string>
+    <string name="playback.mode.changed.repeat_all">Switched to repeat all</string>
     <!-- Bottom-sheet action for moving a book to the completed category. -->
     <string name="book.category.action.mark_completed">Mark as Completed</string>
     <!-- Bottom-sheet action for moving a book to the current category. -->
@@ -193,6 +201,8 @@
     <string name="playback.skip.seconds">%1$d s</string>
     <!-- Title and content description for playback-speed controls. -->
     <string name="playback.speed.title">Playback speed</string>
+    <string name="playback.subtitle.empty">No subtitles for this episode</string>
+    <string name="playback.subtitle.island.hint">Subtitles · swipe left</string>
     <!-- Negative button for cancelling feedback. -->
     <string name="review.feedback.action.cancel" tools:ignore="UnusedResources">Cancel</string>
     <!-- Positive button for sending feedback. -->
@@ -660,6 +670,8 @@
     <string name="webdav_password_reentry">Re-enter the password</string>
     <string name="webdav_browse">Browse and add books</string>
     <string name="webdav_browse_up">Up</string>
+    <string name="webdav_browse_lyrics">Lyrics</string>
+    <string name="webdav_browse_cover">Cover</string>
     <string name="webdav_http_hint">Tip: without HTTPS the password travels unencrypted.</string>
     <string name="folder_add_type_webdav">WebDAV</string>
 

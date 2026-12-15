@@ -10,7 +10,9 @@ import voice.core.online.OnlineChapter
 import voice.core.online.OnlineRecommendGroup
 import voice.core.online.OnlineSearchResult
 import voice.core.online.OnlineSourceInfo
+import voice.core.online.OnlineSubtitleCue
 import voice.core.online.ResolvedStream
+import voice.core.online.SubtitleTextParser
 import voice.core.strings.R as StringsR
 
 @Inject
@@ -154,6 +156,30 @@ public class PodcastOnlineSource internal constructor(
   ): ResolvedStream? {
     if (source != PODCAST_SOURCE) return null
     return repository.resolveEpisodeStream(bookId, chapterId)
+  }
+
+  /**
+   * Subtitles come from the podcast namespace `<podcast:transcript>` tag,
+   * parsed by [RssFeedParser] into [PodcastEpisode.transcriptUrl]. Feeds
+   * without the tag simply report "not supported", which keeps the playback
+   * screen's subtitle entry hidden.
+   */
+  override suspend fun subtitlesSupported(
+    source: String,
+    bookId: String,
+  ): Boolean {
+    if (source != PODCAST_SOURCE) return false
+    return repository.hasEpisodeTranscripts(bookId)
+  }
+
+  override suspend fun subtitles(
+    source: String,
+    bookId: String,
+    chapterId: String,
+  ): List<OnlineSubtitleCue> {
+    if (source != PODCAST_SOURCE) return emptyList()
+    val text = repository.episodeTranscript(bookId, chapterId) ?: return emptyList()
+    return SubtitleTextParser.withFilledGaps(SubtitleTextParser.parse(text))
   }
 
   /**

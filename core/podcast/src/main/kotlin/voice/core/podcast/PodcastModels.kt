@@ -37,6 +37,8 @@ public data class PodcastEpisode(
   public val link: String = "",
   public val author: String = "",
   public val order: Int = 0,
+  /** Transcript file of the podcast namespace `<podcast:transcript>` tag, if any. */
+  public val transcriptUrl: String = "",
 )
 
 public data class ParsedPodcastFeed(

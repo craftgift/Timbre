@@ -19,6 +19,7 @@ navigation3 = "1.1.7"
 androidx-lifecycle = "2.11.0"
 workmanager = "2.12.0"
 quickjs-kt = "1.0.15"
+jsoup = "1.18.3"
 
 [libraries]
 androidPluginForGradle = { module = "com.android.tools.build:gradle", version.ref = "agp" }
@@ -46,6 +47,7 @@ seismic = "com.squareup:seismic:1.0.3"
 turbine = "app.cash.turbine:turbine:1.2.1"
 molecule = "app.cash.molecule:molecule-runtime:2.2.0"
 okhttp = "com.squareup.okhttp3:okhttp-coroutines:5.5.0"
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 mockwebserver = "com.squareup.okhttp3:mockwebserver3:5.5.0"
 review = "com.google.android.play:review-ktx:2.0.1"
 lottie = "com.airbnb.android:lottie-compose:6.7.1"

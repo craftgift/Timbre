@@ -1,0 +1,12 @@
+{
+  "id": "org.example.sdk.music",
+  "name": "SDK 音乐示例",
+  "version": "1.0.0",
+  "sources": [{
+    "id": "sdk-music",
+    "name": "SDK 音乐",
+    "description": "搜索 SDK 查看单曲歌手和封面字段。图片和音频地址均为占位。",
+    "script": "source.js",
+    "capabilities": ["search", "chapters", "audio"]
+  }]
+}

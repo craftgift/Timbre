@@ -118,7 +118,7 @@ internal fun SelectChapterDialog(
                   if (isCurrentChapter) contentDescription = description
                 }
                 .clickable {
-                  viewModel.onChapterClick(number = chapter.number)
+                  viewModel.onChapterClick(chapter.target)
                 },
               leadingContent = {
                 Text(text = chapter.number.toString())

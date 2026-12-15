@@ -21,6 +21,7 @@ import voice.core.webdav.WebDavServer
 import voice.navigation.Destination
 import voice.navigation.Navigator
 import voice.navigation.Origin
+import java.io.IOException
 
 enum class WebDavTestOutcome {
   Success,
@@ -50,6 +51,9 @@ data class WebDavServersViewState(
   val needsPasswordReEntry: Set<String> = emptySet(),
   val dialog: WebDavServerDialog?,
   val deleteCandidate: WebDavServer?,
+  val deleting: Boolean = false,
+  val deleteFailed: Boolean = false,
+  val loadFailed: Boolean = false,
 )
 
 @AssistedInject
@@ -67,25 +71,42 @@ class WebDavServersViewModel(
   private var dialogSession = 0L
   private var connectionGeneration = 0L
 
-  private val deleteCandidate = MutableStateFlow<WebDavServer?>(null)
+  private data class DeleteState(val server: WebDavServer, val deleting: Boolean = false, val failed: Boolean = false)
+
+  private val deletion = MutableStateFlow<DeleteState?>(null)
+  private val reload = MutableStateFlow(0L)
 
   @Composable
   fun viewState(): WebDavServersViewState {
-    val servers by webDavLibrary.servers().collectAsState(initial = emptyList())
+    val attempt by reload.collectAsState()
+    val servers by produceState<List<WebDavServer>?>(initialValue = emptyList(), key1 = attempt) {
+      try {
+        webDavLibrary.servers().collect { value = it }
+      } catch (_: IOException) {
+        value = null
+      }
+    }
     val dialogState by dialog.collectAsState()
-    val deleteState by deleteCandidate.collectAsState()
+    val deleteState by deletion.collectAsState()
     // Keystore decrypt runs off the composition thread and only when the
     // server list changes — not on every keystroke in the edit dialog.
     val needsPasswordReEntry by produceState(initialValue = emptySet(), key1 = servers) {
-      value = withContext(Dispatchers.Default) {
-        webDavLibrary.undecryptableServerIds()
+      value = if (servers.isNullOrEmpty()) emptySet() else withContext(Dispatchers.Default) {
+        try {
+          webDavLibrary.undecryptableServerIds()
+        } catch (_: IOException) {
+          emptySet()
+        }
       }
     }
     return WebDavServersViewState(
-      servers = servers,
+      servers = servers.orEmpty(),
       needsPasswordReEntry = needsPasswordReEntry,
       dialog = dialogState,
-      deleteCandidate = deleteState,
+      deleteCandidate = deleteState?.server,
+      deleting = deleteState?.deleting == true,
+      deleteFailed = deleteState?.failed == true,
+      loadFailed = servers == null,
     )
   }
 
@@ -138,19 +159,32 @@ class WebDavServersViewModel(
     }
   }
 
+  fun retryLoad() {
+    reload.value++
+  }
+
   fun requestDelete(server: WebDavServer) {
-    deleteCandidate.value = server
+    if (deletion.value?.deleting != true) deletion.value = DeleteState(server)
   }
 
   fun dismissDelete() {
-    deleteCandidate.value = null
+    if (deletion.value?.deleting != true) deletion.value = null
   }
 
   fun confirmDelete() {
-    val candidate = deleteCandidate.value ?: return
-    deleteCandidate.value = null
+    val candidate = deletion.value ?: return
+    if (candidate.deleting) return
+    deletion.value = candidate.copy(deleting = true, failed = false)
     scope.launch {
-      webDavLibrary.deleteServer(candidate.id)
+      try {
+        webDavLibrary.deleteServer(candidate.server.id)
+        deletion.value = null
+      } catch (e: CancellationException) {
+        deletion.value = candidate
+        throw e
+      } catch (_: Exception) {
+        deletion.value = candidate.copy(failed = true)
+      }
     }
   }
 

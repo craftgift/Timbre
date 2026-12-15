@@ -14,4 +14,5 @@ dependencies {
   implementation(projects.core.podcast)
   implementation(libs.datastore)
   implementation(projects.navigation)
+  testImplementation(libs.molecule)
 }

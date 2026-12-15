@@ -14,6 +14,7 @@ public object RssFeedParser {
   private const val ATOM_NS = "http://www.w3.org/2005/Atom"
   private const val MEDIA_NS = "http://search.yahoo.com/mrss/"
   private const val DC_NS = "http://purl.org/dc/elements/1.1/"
+  private const val PODCAST_NS = "http://podcastindex.org/namespace/1.0"
 
   private val bareAmpersandRegex = Regex("""&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)""")
   private val audioExtensions = setOf(
@@ -174,6 +175,8 @@ public object RssFeedParser {
     var author: String = ""
     var atomPublished: String = ""
     var atomUpdated: String = ""
+    var transcriptUrl: String = ""
+    private var transcriptScore: Int = 0
 
     fun clear() {
       primaryEnclosureUrl = null
@@ -201,6 +204,22 @@ public object RssFeedParser {
       author = ""
       atomPublished = ""
       atomUpdated = ""
+      transcriptUrl = ""
+      transcriptScore = 0
+    }
+
+    fun considerTranscript(
+      url: String,
+      type: String,
+    ) {
+      if (url.isEmpty()) return
+      // Prefer VTT over SRT when an episode ships both; the app can only
+      // render one of them anyway.
+      val score = transcriptPreference(url, type)
+      if (score > transcriptScore) {
+        transcriptScore = score
+        transcriptUrl = url
+      }
     }
   }
 
@@ -441,6 +460,12 @@ public object RssFeedParser {
             startCapture(TextField.ITEM_ITUNES_DURATION)
           }
           local.equals("link", ignoreCase = true) && draft.link.isEmpty() -> startCapture(TextField.ITEM_LINK)
+          local.equals("transcript", ignoreCase = true) && nsMatches(ns, PODCAST_NS) && ns.isNotEmpty() -> {
+            draft.considerTranscript(
+              url = attrIgnoreCase(attributes, "url")?.trim().orEmpty(),
+              type = attrIgnoreCase(attributes, "type").orEmpty().trim(),
+            )
+          }
           local.equals("author", ignoreCase = true) && ns == ITUNES_NS && draft.itunesAuthor.isEmpty() -> {
             startCapture(TextField.ITEM_ITUNES_AUTHOR)
           }
@@ -678,6 +703,7 @@ public object RssFeedParser {
         link = draft.link,
         author = author,
         order = episodes.size + 1,
+        transcriptUrl = draft.transcriptUrl,
       )
     }
 
@@ -874,6 +900,16 @@ public object RssFeedParser {
       }
     }
     return best
+  }
+
+  private fun transcriptPreference(
+    url: String,
+    type: String,
+  ): Int = when {
+    type.contains("vtt", ignoreCase = true) || url.substringBefore('?').endsWith(".vtt", ignoreCase = true) -> 2
+    type.substringBefore(';').trim().equals("application/x-subrip", ignoreCase = true) -> 1
+    type.contains("srt", ignoreCase = true) || url.substringBefore('?').endsWith(".srt", ignoreCase = true) -> 1
+    else -> 0
   }
 
   private fun isAudioCandidate(

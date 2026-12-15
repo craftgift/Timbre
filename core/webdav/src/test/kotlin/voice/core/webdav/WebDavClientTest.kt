@@ -1,6 +1,10 @@
 package voice.core.webdav
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -9,7 +13,11 @@ import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
+import voice.core.data.MAX_ID3_BYTES
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -42,6 +50,27 @@ class WebDavClientTest {
       encryptedPassword = "",
       trustAllCertificates = trustAll,
     )
+  }
+
+  @Test
+  fun trackHeaderReadsOnlyTheDeclaredTagWhenRangeIsIgnored() = runTest {
+    val tag = "ID3\u0003\u0000\u0000\u0000\u0000\u0000\u0001x"
+    server.enqueue(MockResponse.Builder().body(tag + "audio data").build())
+    val bytes = client.readTrackHeader(newServer(), "secret", server.url("/dav/test.mp3").toString())
+    assertEquals(tag, bytes?.decodeToString())
+    assertEquals("bytes=0-${MAX_ID3_BYTES - 1}", server.takeRequest().headers["Range"])
+  }
+
+  @Test
+  fun sidecarsMustBeRegularSiblingsOnTheSameServer() {
+    val folder = server.url("/dav/music/")
+    val url = server.url("/dav/music/song.lrc")
+    val file = WebDavResource(url.toString(), "song.lrc", false, 1, 0)
+    assertEquals(url, file.siblingUrl(folder))
+    assertNull(file.copy(isDirectory = true).siblingUrl(folder))
+    assertNull(file.copy(name = "other.lrc").siblingUrl(folder))
+    assertNull(file.copy(url = server.url("/dav/other/song.lrc").toString()).siblingUrl(folder))
+    assertNull(file.copy(url = "https://other.example/dav/music/song.lrc").siblingUrl(folder))
   }
 
   @Test
@@ -83,6 +112,56 @@ class WebDavClientTest {
 
     assertEquals(expected = 2, actual = second.size)
     assertEquals(expected = 1, actual = server.requestCount)
+  }
+
+  @Test
+  fun delayedListingCannotOverwriteNewerRefresh() = withDelayedListing { config, release ->
+    assertEquals("02.mp3", client.list(config, "secret", config.baseUrl, refresh = true).last().name)
+    release()
+  }
+
+  @Test
+  fun invalidationDiscardsInFlightListing() = withDelayedListing { config, release ->
+    client.invalidateListingsForServer(config.id)
+    release()
+  }
+
+  @Test
+  fun cancelledListingAllowsFreshRetry() = withDelayedListing(cancel = true) { _, release -> release() }
+
+  private fun withDelayedListing(
+    cancel: Boolean = false,
+    action: suspend (WebDavServer, suspend () -> Unit) -> Unit,
+  ) = runBlocking {
+    val config = newServer()
+    val first = AtomicBoolean(true)
+    val started = CountDownLatch(1)
+    val resume = CountDownLatch(1)
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse {
+        val name = if (first.getAndSet(false)) {
+          started.countDown()
+          check(resume.await(10, TimeUnit.SECONDS))
+          "01.mp3"
+        } else {
+          "02.mp3"
+        }
+        return MockResponse.Builder().code(207).body(propfindBody().replace("01.mp3", name)).build()
+      }
+    }
+    val old = async(Dispatchers.IO) { client.list(config, "secret", config.baseUrl) }
+    try {
+      assertTrue(started.await(5, TimeUnit.SECONDS))
+      action(config) {
+        if (cancel) old.cancelAndJoin()
+        resume.countDown()
+        if (!cancel) assertEquals("01.mp3", old.await().last().name)
+      }
+      repeat(2) { assertEquals("02.mp3", client.list(config, "secret", config.baseUrl).last().name) }
+      assertEquals(2, server.requestCount)
+    } finally {
+      resume.countDown()
+    }
   }
 
   @Test
@@ -168,6 +247,20 @@ class WebDavClientTest {
     client.list(serverConfig, "secret", url).let { check(it.isNotEmpty()) }
 
     assertEquals(expected = 2, actual = server.requestCount)
+  }
+
+  @Test
+  fun refreshBypassesTheCachedDirectoryListing() = runTest {
+    val firstBody = propfindBody()
+    val secondBody = firstBody.replace("01.mp3", "02.mp3")
+    server.enqueue(MockResponse.Builder().code(207).body(firstBody).build())
+    server.enqueue(MockResponse.Builder().code(207).body(secondBody).build())
+    val serverConfig = newServer()
+    val url = server.url("/dav").toString()
+
+    assertEquals("01.mp3", client.list(serverConfig, "secret", url).last().name)
+    assertEquals("02.mp3", client.list(serverConfig, "secret", url, refresh = true).last().name)
+    assertEquals(2, server.requestCount)
   }
 
   @Test

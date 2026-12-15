@@ -111,6 +111,19 @@ class TianyiDriveListingRegressionTest {
   }
 
   @Test
+  fun laterPageCannotDiscardOrChangeAnEarlierTotal() = runBlocking<Unit> {
+    firstPage = page((1..100).map(::file), count = 101)
+    for (response in listOf(emptyPage().replace("\"count\":0,", ""), emptyPage(), page(listOf(file(101)), 100))) {
+      secondPage = response
+      assertFailsWith<CloudDriveRequestException> {
+        provider.list("COOKIE_LOGIN_USER=validation-only", TianyiDriveProvider.PERSONAL_ROOT_ID)
+      }
+    }
+    secondPage = page(listOf(file(101)), 101).replace("\"count\":101,", "")
+    assertEquals(101, provider.list("COOKIE_LOGIN_USER=validation-only", TianyiDriveProvider.PERSONAL_ROOT_ID).entries.size)
+  }
+
+  @Test
   fun familyServerFailureCannotBecomeSuccessfulPersonalOnlyRoot() = runBlocking<Unit> {
     familyStatus.set(503)
 

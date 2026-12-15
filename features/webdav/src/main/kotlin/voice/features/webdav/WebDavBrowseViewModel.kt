@@ -18,8 +18,10 @@ import kotlinx.coroutines.launch
 import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
 import voice.core.common.comparator.NaturalOrderComparator
+import voice.core.data.ChapterId
 import voice.core.data.isAudioFileName
 import voice.core.data.normalizeRemoteUrl
+import voice.core.data.TrackSidecarIndex
 import voice.core.playback.PlayerController
 import voice.core.webdav.WebDavBookSource
 import voice.core.webdav.WebDavException
@@ -51,11 +53,14 @@ data class WebDavBrowseViewState(
   val importing: Boolean = false,
   /** The folder is already on the shelf, so there is nothing left to add. */
   val alreadyMapped: Boolean = false,
+  val isRoot: Boolean = false,
 ) {
   data class WebDavEntry(
     val url: String,
     val name: String,
     val isDirectory: Boolean,
+    val hasLyrics: Boolean = false,
+    val hasCover: Boolean = false,
   )
 }
 
@@ -78,6 +83,7 @@ class WebDavBrowseViewModel(
   private var loadGeneration = 0L
   private var loadJob: Job? = null
   private var startJob: Job? = null
+  private var initialFolderUrl: String? = null
   private var rootUrl: String? = null
   private var resources: List<WebDavResource> = emptyList()
   private var started = false
@@ -102,10 +108,17 @@ class WebDavBrowseViewModel(
     if (started) return
     started = true
     if (state.value.path.isNotBlank()) {
-      if (state.value.loading) load(state.value.path)
+      load(state.value.path)
       return
     }
-    val generation = loadGeneration
+    initialFolderUrl = folderUrl
+    initialize(folderUrl)
+  }
+
+  private fun initialize(folderUrl: String?) {
+    val generation = ++loadGeneration
+    startJob?.cancel()
+    state.update { it.copy(loading = true, error = null) }
     startJob = scope.launch {
       try {
         val server = webDavLibrary.server(serverId)
@@ -142,18 +155,18 @@ class WebDavBrowseViewModel(
     }
   }
 
-  fun load(
-    url: String,
-    refresh: Boolean = false,
-  ) {
+  fun load(url: String) {
     if (state.value.importing || !isWithinRoot(url)) return
     val generation = ++loadGeneration
     loadJob?.cancel()
     resources = emptyList()
-    state.update { it.copy(path = url.trimEnd('/'), entries = emptyList(), loading = true, error = null) }
+    state.update {
+      it.copy(path = url.trimEnd('/'), isRoot = url.trimEnd('/') == rootUrl, entries = emptyList(), loading = true, error = null, alreadyMapped = false)
+    }
     loadJob = scope.launch {
       try {
-        val entries = webDavLibrary.list(serverId, url.trimEnd('/') + "/", refresh = refresh)
+        val entries = webDavLibrary.list(serverId, url.trimEnd('/') + "/", refresh = true)
+          .distinctBy { normalizeRemoteUrl(it.url) }
           .sortedWith(
             compareByDescending<WebDavResource> { it.isDirectory }.thenComparator { left, right ->
               NaturalOrderComparator.stringComparator.compare(left.name, right.name)
@@ -162,6 +175,8 @@ class WebDavBrowseViewModel(
         currentCoroutineContext().ensureActive()
         if (generation != loadGeneration || state.value.importing) return@launch
         resources = entries
+        val sidecars = TrackSidecarIndex(entries.filterNot { it.isDirectory }) { it.name }
+        val visibleEntries = entries.filter { it.isDirectory || it.name.isAudioFileName() }
         // The mapping is a hint for the add button only; a failed read must
         // not take the listing down with it.
         val mapped = runCatching {
@@ -169,11 +184,19 @@ class WebDavBrowseViewModel(
             it.serverId == serverId && normalizeRemoteUrl(it.url) == normalizeRemoteUrl(url)
           }
         }.getOrDefault(false)
+        currentCoroutineContext().ensureActive()
+        if (generation != loadGeneration) return@launch
         state.update {
           it.copy(
             path = url.trimEnd('/'),
-            entries = entries.map { resource ->
-              WebDavBrowseViewState.WebDavEntry(resource.url, resource.name, resource.isDirectory)
+            entries = visibleEntries.map { resource ->
+              WebDavBrowseViewState.WebDavEntry(
+                url = resource.url,
+                name = resource.name,
+                isDirectory = resource.isDirectory,
+                hasLyrics = !resource.isDirectory && sidecars.lyrics(resource.name) != null,
+                hasCover = !resource.isDirectory && sidecars.cover(resource.name) != null,
+              )
             },
             loading = false,
             alreadyMapped = mapped,
@@ -199,7 +222,9 @@ class WebDavBrowseViewModel(
   }
 
   fun retry() {
-    if (!state.value.importing) load(state.value.path.ifBlank { rootUrl ?: return }, refresh = true)
+    val current = state.value
+    if (!started || current.importing || current.loading) return
+    if (current.path.isBlank()) initialize(initialFolderUrl) else load(current.path)
   }
 
   fun stop() {
@@ -265,21 +290,19 @@ class WebDavBrowseViewModel(
     state.update { it.copy(importing = true) }
     importJob = scope.launch {
       try {
-        // Navigate before the folder is assembled: the playback screen shows
-        // its loading state, so a folder with thousands of chapters no longer
-        // freezes the list for the length of the import.
-        val target = playback.bookIdFor(snapshot.path, entry.url)
-        navigator.goTo(Destination.Playback(target))
+        // Disposing the browser cancels importJob. Navigate only after seekTo.
         val book = playback.prepare(serverId, snapshot.path, displayNameOf(snapshot.path) ?: snapshot.serverName, listed, entry.url)
         ensureCurrentImport(generation)
         player.playBook(book, autoPlay = false)
+        ensureCurrentImport(generation)
+        val destination = Destination.Playback(book.id, initialChapter = ChapterId(normalizeRemoteUrl(entry.url)))
+        destination.preparation?.complete(true)
+        navigator.goTo(destination)
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {
         if (generation == importGeneration) {
           state.update { it.copy(error = WebDavBrowseError.Generic) }
-          // the screen is already open and would stay on its loading state
-          navigator.goBack()
         }
       } finally {
         if (generation == importGeneration) state.update { it.copy(importing = false) }

@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
+import voice.core.extension.ExtensionAccount
+import voice.core.extension.ExtensionAuthService
 import voice.core.extension.ExtensionInstallException
 import voice.core.extension.ExtensionManager
 import voice.core.extension.InstalledExtensionPackage
@@ -25,7 +27,17 @@ data class ExtensionSourceUi(
   val name: String,
   val capabilities: List<String>,
   val enabled: Boolean,
-)
+  /** Nickname of the verified login, or null when the source is signed out. */
+  val nickname: String? = null,
+) {
+  /**
+   * Show the login entry only where it can lead somewhere: the package
+   * declared the `login` capability, or this source already has a session.
+   * Sources without a login contract used to get a button that only ever
+   * opened a page saying "this source offers no login".
+   */
+  val canLogin: Boolean get() = "login" in capabilities || nickname != null
+}
 
 data class ExtensionPackageUi(
   val manifestId: String,
@@ -49,6 +61,7 @@ data class ExtensionsViewState(
 @AssistedInject
 class ExtensionsViewModel(
   private val extensionManager: ExtensionManager,
+  private val authService: ExtensionAuthService,
   dispatcherProvider: DispatcherProvider,
   private val navigator: Navigator,
   @Assisted
@@ -71,14 +84,26 @@ class ExtensionsViewModel(
     val busyState by busy.collectAsState()
     val messageState by message.collectAsState()
     val uninstallState by uninstallCandidate.collectAsState()
+    val accounts by authService.accounts.collectAsState()
     return ExtensionsViewState(
-      packages = packages.map { it.toUi() },
+      packages = packages.map { it.toUi(accounts) },
       showUrlDialog = showUrl,
       urlInput = url,
       busy = busyState,
       message = messageState,
       uninstallManifestId = uninstallState,
     )
+  }
+
+  fun onLoginClick(sourceId: String) {
+    navigator.goTo(Destination.ExtensionLogin(sourceId = sourceId, origin = origin))
+  }
+
+  fun onLogoutClick(sourceId: String) {
+    scope.launch {
+      runCatching { authService.logout(sourceId) }
+        .onFailure { message.value = "退出登录失败：${it.message ?: "未知错误"}" }
+    }
   }
 
   fun onFilePicked(uri: Uri) {
@@ -199,7 +224,7 @@ class ExtensionsViewModel(
 
   private fun Exception.userMessage(): String = (this as? ExtensionInstallException)?.message ?: "导入失败：${this.message ?: "未知错误"}"
 
-  private fun InstalledExtensionPackage.toUi(): ExtensionPackageUi {
+  private fun InstalledExtensionPackage.toUi(accounts: Map<String, ExtensionAccount>): ExtensionPackageUi {
     val ordered = orderedSources()
     return ExtensionPackageUi(
       manifestId = manifest.id,
@@ -213,6 +238,7 @@ class ExtensionsViewModel(
           name = meta.name.ifBlank { meta.id },
           capabilities = meta.capabilities,
           enabled = isSourceEnabled(meta.id),
+          nickname = accounts[meta.id]?.nickname,
         )
       },
       expanded = expanded,

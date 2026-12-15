@@ -67,6 +67,15 @@ public class ExtensionStoreFactory internal constructor(private val context: App
     )
   }
 
+  /** Cookies, source settings and logged-in accounts of extension sources. */
+  internal fun session(): DataStore<ExtensionSessionState> {
+    return create(
+      serializer = ExtensionSessionState.serializer(),
+      defaultValue = ExtensionSessionState(),
+      fileName = "extensionSession",
+    )
+  }
+
   internal fun <T> create(
     serializer: KSerializer<T>,
     defaultValue: T,

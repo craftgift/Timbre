@@ -9,7 +9,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -41,7 +43,12 @@ public class WebDavCredentialResolver(
     // Decrypt on IO: the app CoroutineScope is Main.immediate, and keystore
     // work must not run on the UI thread when the server list changes.
     scope.launch {
-      serversStore.data.collect { servers ->
+      serversStore.data.retryWhen { error, attempt ->
+        if (error !is java.io.IOException) return@retryWhen false
+        invalidate()
+        delay(1_000L shl attempt.coerceAtMost(5).toInt())
+        true
+      }.collect { servers ->
         withContext(Dispatchers.IO) {
           replaceCache(servers)
         }

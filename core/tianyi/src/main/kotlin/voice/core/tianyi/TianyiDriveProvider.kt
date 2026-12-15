@@ -183,6 +183,7 @@ public class TianyiDriveProvider internal constructor(
     fetch: suspend (HttpUrl) -> JsonObject = { url -> requestJson(url, session) },
   ): List<CloudDriveEntry> {
     val entries = linkedMapOf<String, CloudDriveEntry>()
+    var expectedTotal: Long? = null
     for (page in 1..MAX_PAGES) {
       val response = fetch(buildUrl(page))
       val fileListAo = response["fileListAO"] as? JsonObject ?: invalid("missing fileListAO")
@@ -211,11 +212,12 @@ public class TianyiDriveProvider internal constructor(
       // total, a server that returns fewer entries than it announced would
       // otherwise turn an incomplete listing into a silently successful one.
       val advertisedTotal = (fileListAo["count"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 }
-      val complete = if (advertisedTotal == null) {
-        pageItems < PAGE_SIZE
-      } else {
-        entries.size >= advertisedTotal
+      if (advertisedTotal != null) {
+        if (expectedTotal != null && advertisedTotal != expectedTotal) invalid("listing total changed")
+        expectedTotal = advertisedTotal
       }
+      // Some directory-only responses report zero despite listing folders.
+      val complete = expectedTotal?.let { entries.size >= it } ?: (pageItems < PAGE_SIZE)
       if (complete) return entries.values.toList()
       if (pageItems == 0) invalid("incomplete listing")
     }

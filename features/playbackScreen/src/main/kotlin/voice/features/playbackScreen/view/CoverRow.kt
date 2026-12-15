@@ -19,13 +19,23 @@ import voice.features.playbackScreen.BookPlayViewState
 @Composable
 internal fun CoverRow(
   bookId: BookId,
-  cover: String?,
+  cover: Any?,
+  fallbackCover: Any?,
+  loading: Boolean,
   sleepTimerState: BookPlayViewState.SleepTimerViewState,
   onPlayClick: () -> Unit,
   modifier: Modifier = Modifier,
+  artworkKey: String? = null,
 ) {
   Box(modifier) {
-    Cover(bookId = bookId, onDoubleClick = onPlayClick, cover = cover)
+    Cover(
+      bookId = bookId,
+      onDoubleClick = onPlayClick,
+      cover = cover,
+      fallbackCover = fallbackCover,
+      loading = loading,
+      artworkKey = artworkKey,
+    )
     when (sleepTimerState) {
       BookPlayViewState.SleepTimerViewState.Disabled -> {
       }

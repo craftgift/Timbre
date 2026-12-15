@@ -76,6 +76,7 @@ class PlaybackControllerRegressionTest {
     val subject = PlayerController(
       context = tokenContext(),
       currentBookStoreId = MemoryDataStore<BookId?>(null),
+      playbackModes = MemoryDataStore(emptyMap<String, Int>()),
       contentRepo = mockk(),
       mediaItemProvider = mockk(),
       onlinePlaybackCatalog = mockk(),

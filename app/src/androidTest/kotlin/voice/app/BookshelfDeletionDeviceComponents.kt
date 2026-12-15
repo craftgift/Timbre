@@ -24,6 +24,9 @@ import voice.core.data.folders.AudiobookFolders
 import voice.core.data.folders.DocumentFileWithUri
 import voice.core.data.folders.FolderType
 import voice.core.data.folders.RemoteBookSources
+import voice.core.playback.PlayerController
+import voice.core.playback.session.ImageFileProvider
+import voice.core.playback.session.MediaItemProvider
 import voice.core.scanner.MediaScanTrigger
 import voice.core.scanner.ScanProgressReporter
 import voice.features.bookOverview.bottomSheet.BottomSheetItem
@@ -99,9 +102,11 @@ internal class BookshelfDeletionDeviceComponents(
     Semaphore(1),
     remoteComponents.library,
   ).also { val _ = lifecycle.ownScope("clone-trigger", it) }
+  private val current = BookshelfDeletionStore<BookId?>(null)
+  private val items = MediaItemProvider(data.books, application, data.chapters, data.contents, ImageFileProvider(application), current)
   private val model = DeleteBookViewModel(
-    application, folders, shelf, trigger, data.books, remoteComponents.coordinator, online.books, online.chapters, online.covers,
-    online.manager, online.cache, DispatcherProvider(),
+    application, folders, shelf, trigger, data.books, remoteComponents.coordinator, online.service,
+    PlayerController(application, current, data.contents, items, online.catalog), online.cache, DispatcherProvider(),
   ).also { val _ = lifecycle.ownScope("deletion-model", it) }
   private val modelScope = field(model, "scope") as CoroutineScope
 

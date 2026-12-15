@@ -8,6 +8,56 @@ import kotlin.test.assertTrue
 class RssFeedParserTest {
 
   @Test
+  fun `parses podcast namespace transcript url preferring vtt over srt`() {
+    val xml = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:podcast="http://podcastindex.org/namespace/1.0">
+        <channel>
+          <title>Transcript Feed</title>
+          <item>
+            <title>带字幕单集</title>
+            <guid>ep-t</guid>
+            <enclosure url="https://cdn.example.com/t.mp3" type="audio/mpeg" />
+            <podcast:transcript url="https://cdn.example.com/t.srt" type="application/srt" />
+            <podcast:transcript url="https://cdn.example.com/t.vtt" type="text/vtt" />
+          </item>
+          <item>
+            <title>无字幕单集</title>
+            <guid>ep-plain</guid>
+            <enclosure url="https://cdn.example.com/p.mp3" type="audio/mpeg" />
+          </item>
+        </channel>
+      </rss>
+    """.trimIndent()
+
+    val parsed = RssFeedParser.parseFeed("https://example.com/feed.xml", xml, nowMillis = 1_000L)
+
+    assertEquals("https://cdn.example.com/t.vtt", parsed.episodes[0].transcriptUrl)
+    assertEquals("", parsed.episodes[1].transcriptUrl)
+  }
+
+  @Test
+  fun `recognizes SubRip mime type without a file extension`() {
+    val xml = """
+      <rss version="2.0" xmlns:podcast="http://podcastindex.org/namespace/1.0">
+        <channel>
+          <title>Transcript Feed</title>
+          <item>
+            <title>SubRip</title>
+            <guid>ep-srt</guid>
+            <enclosure url="https://cdn.example.com/s.mp3" type="audio/mpeg" />
+            <podcast:transcript url="https://cdn.example.com/transcript/123" type="application/x-subrip; charset=utf-8" />
+          </item>
+        </channel>
+      </rss>
+    """.trimIndent()
+
+    val episode = RssFeedParser.parseFeed("https://example.com/feed.xml", xml, nowMillis = 1_000L).episodes.single()
+
+    assertEquals("https://cdn.example.com/transcript/123", episode.transcriptUrl)
+  }
+
+  @Test
   fun `parses rss 2_0 podcast feed with itunes tags and html show notes`() {
     val xml = """
       <?xml version="1.0" encoding="UTF-8"?>

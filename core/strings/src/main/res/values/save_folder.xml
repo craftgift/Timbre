@@ -1,0 +1,11 @@
+<resources>
+    <string name="save_folder_title">Favorites folder</string>
+    <string name="save_folder_current">Current: %1$s</string>
+    <string name="save_folder_local">Local storage</string>
+    <string name="save_folder_auth">Access denied. Check your WebDAV credentials and folder permissions.</string>
+    <string name="save_folder_changed">The server or account has changed. Choose the folder again.</string>
+    <string name="save_folder_conflict">A file with this name already exists. Choose another folder.</string>
+    <string name="save_folder_unsupported">This server does not support safe uploads. Choose another location.</string>
+    <string name="save_folder_missing">The folder is unavailable. Choose another folder.</string>
+    <string name="save_folder_network">Could not connect. Check the network and server, then try again.</string>
+</resources>

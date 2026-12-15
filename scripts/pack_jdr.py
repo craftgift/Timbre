@@ -1,106 +1,175 @@
 #!/usr/bin/env python3
-"""Packs a directory (manifest.json + scripts) into a .jdr package.
-
-Usage:
-    python scripts/pack_jdr.py samples/itingshu itingshu.jdr
-"""
+"""python scripts/pack_jdr.py samples/demo-source demo.jdr"""
 import json
 import re
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
+# Keep these limits and field rules in sync with JdrArchive.kt.
+MIB = 1024 * 1024
+MAX_FILE = 5 * MIB
+MAX_TOTAL = 32 * MIB
+MAX_ZIP = 20 * MIB
+MAX_ENTRIES = 64
+CAPABILITIES = {'search', 'chapters', 'audio', 'login', 'subtitles', 'chapterPaging'}
 
-def main() -> None:
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def text(obj, key, optional=False):
+    value = obj.get(key, '')
+    require(isinstance(value, str) and (optional or value.strip()), f'{key} 必须是字符串且必填项不能为空')
+    return value
+
+
+def objects(obj, key):
+    items = obj.get(key, [])
+    require(isinstance(items, list) and all(isinstance(x, dict) for x in items), f'{key} 必须是对象数组')
+    return items
+
+
+def integer(obj, key, low, high):
+    if key in obj:
+        n = obj[key]
+        require(type(n) is int and low <= n <= high, f'{key} 必须是 {low} 到 {high} 的整数')
+
+
+def check_meta(obj, seen, label):
+    sid = text(obj, 'id')
+    require(re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}', sid), f'{label} id 非法: {sid}')
+    require(sid not in seen, f'{label} id 重复: {sid}')
+    seen.add(sid)
+    text(obj, 'name')
+    description = text(obj, 'description', optional=True)
+    require(len(description.encode('utf-16-le')) <= 400, f'{label} {sid} 的说明超过 200 字')
+    return sid
+
+
+class Package:
+    def __init__(self, src, output):
+        self.root = src.resolve(strict=True)
+        self.output = output.resolve()
+        self.files = {}
+        self.total = 0
+
+    def read(self, name):
+        if name in self.files:
+            return self.files[name].decode('utf-8')
+        require(len(self.files) < MAX_ENTRIES, '包内文件数超过 64')
+        require(name and not any(c in name for c in ('..', '\\', ':', '\x00'))
+                and all(part not in ('', '.') for part in name.split('/')), f'非法包内路径: {name}')
+        path = (self.root / name).resolve()
+        require(path.is_relative_to(self.root) and path.is_file(), f'文件不存在或超出源目录: {name}')
+        require(path != self.output, f'输出不能覆盖输入文件: {name}')
+        with path.open('rb') as stream:
+            data = stream.read(MAX_FILE + 1)
+        require(len(data) <= MAX_FILE, f'文件超过 5 MiB: {name}')
+        self.total += len(data)
+        require(self.total <= MAX_TOTAL, '解压总量超过 32 MiB')
+        self.files[name] = data
+        return data.decode('utf-8')
+
+    def config(self, name):
+        try:
+            obj = json.loads(self.read(name))
+        except json.JSONDecodeError as error:
+            raise ValueError(f'{name}: {error}') from error
+        require(isinstance(obj, dict), f'{name} 必须是 JSON 对象')
+        return obj
+
+    def script(self, name):
+        require(name != 'manifest.json', 'manifest.json 不能作为脚本')
+        body = self.read(name)
+        require(body.strip(), f'脚本文件为空: {name}')
+        return body
+
+    def recommenders(self, source):
+        slots = objects(source, 'recommenders')
+        config_name = text(source, 'recommenderConfig', optional=True)
+        default = ''
+        if config_name.strip():
+            # The host deserializes inline entries before replacing them.
+            for slot in slots:
+                for key in ('id', 'name', 'entry'):
+                    require(isinstance(slot.get(key), str), f'内联推荐位缺少有效的 {key}')
+                for key in ('script', 'description'):
+                    text(slot, key, optional=True)
+                for key in ('pageSize', 'cacheMinutes'):
+                    integer(slot, key, -(2**31), 2**31 - 1)
+            require(config_name != 'manifest.json', '推荐配置不可引用 manifest.json')
+            config = self.config(config_name)
+            slots = objects(config, 'recommenders')
+            require(slots, f'推荐配置为空: {config_name}')
+            default = text(config, 'script', optional=True)
+        seen = set()
+        for slot in slots:
+            sid = check_meta(slot, seen, '推荐位')
+            entry = text(slot, 'entry')
+            require(re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', entry), f'推荐位 {sid} 的 entry 非法')
+            integer(slot, 'cacheMinutes', 0, 10080)
+            integer(slot, 'pageSize', -1, 100)
+            script = text(slot, 'script', optional=True)
+            if not script.strip():
+                script = default
+            require(script.strip(), f'推荐位 {sid} 缺少 script')
+            if entry not in self.script(script):
+                print(f'  ! {script}: 未静态识别入口 {entry}，请在 App 中验证')
+
+    def collect(self):
+        manifest = self.config('manifest.json')
+        require(re.fullmatch(r'[a-z0-9][a-z0-9._-]{1,63}', text(manifest, 'id')), 'manifest.id 非法')
+        text(manifest, 'name')
+        text(manifest, 'version')
+        for key in ('author', 'description', 'homepage'):
+            text(manifest, key, optional=True)
+        require(isinstance(manifest.get('allowInsecure', False), bool), 'allowInsecure 必须是布尔值')
+        sources = objects(manifest, 'sources')
+        require(sources, 'manifest.sources 不能为空')
+        seen = set()
+        for source in sources:
+            sid = check_meta(source, seen, '源')
+            caps = source.get('capabilities', [])
+            require(isinstance(caps, list), f'源 {sid} 的 capabilities 必须是数组')
+            for cap in caps:
+                require(isinstance(cap, str) and cap in CAPABILITIES, f'源 {sid} 含未知能力: {cap}')
+            options = source.get('chapterPagingOptions')
+            if options is not None:
+                require(isinstance(options, dict), f'源 {sid} 的 chapterPagingOptions 必须是对象')
+                integer(options, 'pageSize', 1, 100)
+                integer(options, 'prefetchDistance', 0, 100)
+            name = text(source, 'script')
+            registered = re.search(r'''\bregisterSource\s*\(\s*\{\s*['"]?id['"]?\s*:\s*(['"])([^'"]*)\1\s*[,}]''', self.script(name))
+            if registered:
+                require(registered[2] == sid, f'{name} 注册 id {registered[2]} 与 manifest 的 {sid} 不一致')
+            else:
+                print(f'  ! {name}: 未静态识别 registerSource id，请在 App 中验证')
+            self.recommenders(source)
+
+
+def pack(src: Path, output: Path):
+    package = Package(src, output)
+    package.collect()
+    # Same filesystem, so replacement is atomic even when repacking in place.
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        archive = Path(tmp) / 'package.jdr'
+        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
+            for name, data in package.files.items():
+                z.writestr(name, data)
+        require(archive.stat().st_size <= MAX_ZIP, '压缩包超过 20 MiB')
+        archive.replace(output)
+
+
+if __name__ == '__main__':
     if len(sys.argv) != 3:
-        sys.exit("用法: python pack_jdr.py <目录> <输出.jdr>")
-    src, out = Path(sys.argv[1]), Path(sys.argv[2])
-    if not src.is_dir():
-        sys.exit(f"不是目录: {src}")
-    files = sorted(p for p in src.rglob("*") if p.is_file())
-    if not files:
-        sys.exit(f"目录为空: {src}")
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for path in files:
-            name = path.relative_to(src).as_posix()
-            if name.startswith("/") or ".." in name.split("/"):
-                sys.exit(f"非法文件名: {name}")
-            z.write(path, name)
-            print(f"  + {name} ({path.stat().st_size} bytes)")
-    validate(src, out)
-    print(f"已生成 {out.resolve()} ({out.stat().st_size} bytes)")
-
-
-def validate(src: Path, out: Path) -> None:
-    """Catches package mistakes the app rejects at import time - most
-    importantly a script whose registerSource id no longer matches the
-    manifest (搜索报「无法连接在线书源」的常见原因).
-
-    混淆过的脚本无法静态识别注册 id：此时跳过该检查并提示，id 的一致性
-    由引擎在导入/加载时兜底校验。"""
-    with zipfile.ZipFile(out) as z:
-        names = set(z.namelist())
-        manifest = json.loads(z.read("manifest.json").decode("utf-8"))
-        for source in manifest.get("sources", []):
-            script = source.get("script", "")
-            if script not in names:
-                sys.exit(f"manifest 引用的脚本不存在: {script}")
-            registered = re.search(
-                r"registerSource\(\{\s*\n?\s*id:\s*'([^']+)'",
-                z.read(script).decode("utf-8", errors="replace"),
-            )
-            if registered is None:
-                print(
-                    f"  ! {script}: 无法静态识别 registerSource id"
-                    "（混淆脚本？），跳过静态校验；引擎运行时仍会校验 id 一致性"
-                )
-            elif registered.group(1) != source.get("id"):
-                sys.exit(
-                    f"{script} 注册的 id('{registered.group(1)}') 与 manifest 的"
-                    f" id('{source.get('id')}') 不一致 —— 请同步修改脚本内的 registerSource id"
-                )
-            validate_recommenders(z, names, source)
-
-
-def validate_recommenders(z, names, source) -> None:
-    """推荐位：外置 JSON 是否进包、槽位继承 script、entry/cacheMinutes 合法性。"""
-    slots = list(source.get("recommenders", []))
-    config_name = source.get("recommenderConfig", "")
-    if config_name:
-        if config_name not in names:
-            sys.exit(f"源 {source.get('id')} 的 recommenderConfig 文件不存在: {config_name}")
-        config = json.loads(z.read(config_name).decode("utf-8"))
-        default_script = config.get("script", "")
-        for slot in config.get("recommenders", []):
-            slot = dict(slot)
-            if not slot.get("script"):
-                slot["script"] = default_script
-            slots.append(slot)
-
-    seen: set[str] = set()
-    for slot in slots:
-        sid = slot.get("id", "")
-        entry = slot.get("entry", "")
-        script = slot.get("script", "")
-        if not sid or not entry:
-            sys.exit(f"源 {source.get('id')} 的推荐位缺少 id 或 entry: {slot}")
-        if sid in seen:
-            sys.exit(f"源 {source.get('id')} 的推荐位 id 重复: {sid}")
-        seen.add(sid)
-        if not script:
-            sys.exit(f"推荐位 {sid} 缺少 script（配置文件未提供默认 script）")
-        if script not in names:
-            sys.exit(f"推荐位 {sid} 的脚本不存在: {script}")
-        body = z.read(script).decode("utf-8", errors="replace")
-        if entry not in body:
-            print(f"  ! {script}: 未找到 {entry}（可能被混淆），跳过 entry 校验")
-        cache = slot.get("cacheMinutes", 0)
-        if not isinstance(cache, int) or isinstance(cache, bool) or not 0 <= cache <= 10080:
-            sys.exit(f"推荐位 {sid} 的 cacheMinutes 非法: {cache}（应为 0-10080 的整数）")
-        page_size = slot.get("pageSize", 0)
-        if not isinstance(page_size, int) or isinstance(page_size, bool) or not -1 <= page_size <= 100:
-            sys.exit(f"推荐位 {sid} 的 pageSize 非法: {page_size}（应为 -1 或 1-100，0 为默认）")
-
-
-if __name__ == "__main__":
-    main()
+        sys.exit('用法: python pack_jdr.py <目录> <输出.jdr>')
+    try:
+        out = Path(sys.argv[2])
+        pack(Path(sys.argv[1]), out)
+        print(f'已生成 {out.resolve()} ({out.stat().st_size} bytes)')
+    except (OSError, ValueError) as error:
+        sys.exit(f'打包失败: {error}')

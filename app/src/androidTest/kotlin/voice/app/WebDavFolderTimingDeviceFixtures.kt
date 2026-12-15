@@ -205,11 +205,14 @@ internal class WebDavFolderTimingDeviceFixtures private constructor(private val 
       client,
       field(library, "resolver") as WebDavCredentialResolver,
       books,
+      field(books, "chapterRepo") as voice.core.data.repo.ChapterRepo,
       object : BookImportState {
         override fun chapterTotals(): Map<BookId, Int> = error("Folder picker must not run backup/import")
       },
       isolated.saves,
       targets,
+      emptySet(),
+      emptySet(),
       emptySet(),
       emptySet(),
     )

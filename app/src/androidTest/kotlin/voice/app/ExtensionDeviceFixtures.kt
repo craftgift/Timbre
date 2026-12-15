@@ -15,6 +15,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
 import voice.core.extension.ExtensionEngineProvider
+import voice.core.extension.ExtensionSessionStore
 import voice.core.extension.ExtensionManager
 import voice.core.extension.ExtensionStoreFactory
 import voice.core.extension.engine.JdrArchive
@@ -42,6 +43,7 @@ internal class ExtensionDeviceFixtures(private val caseId: String) : Closeable {
   private val evidenceDirectory: File
   val application: Application
   val manager: ExtensionManager
+  val session: ExtensionSessionStore
   val registryFile: File
     get() = File(application.filesDir, "datastore/extensionPackages")
 
@@ -61,6 +63,8 @@ internal class ExtensionDeviceFixtures(private val caseId: String) : Closeable {
     constructor.isAccessible = true
     val factory = constructor.newInstance(application)
     manager = ExtensionManager(application, factory)
+    session = ExtensionSessionStore::class.java.getDeclaredConstructor(ExtensionStoreFactory::class.java)
+      .apply { isAccessible = true }.newInstance(factory)
     evidenceDirectory = File(target.filesDir, "audit-evidence/extension/${caseDirectory.name}")
     assertTrue(evidenceDirectory.mkdirs())
     assertTrue(evidenceDirectory.canonicalFile.toPath().startsWith(target.filesDir.canonicalFile.toPath()))
@@ -173,7 +177,7 @@ internal class ExtensionDeviceFixtures(private val caseId: String) : Closeable {
   }
 
   suspend fun invokeSource(sourceId: String): String {
-    val provider = ExtensionEngineProvider(manager)
+    val provider = ExtensionEngineProvider(manager, session)
     return provider.useEngine(sourceId) { engine ->
       try {
         engine.invoke("search", "{}", 10_000).also { record("android-quickjs", "source=$sourceId; response=$it") }

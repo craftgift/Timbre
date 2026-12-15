@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import voice.core.data.BookId
+import voice.core.ui.trackArtworkCoverKey
 import voice.features.playbackScreen.BookPlayViewState
 import kotlin.time.Duration
 
@@ -33,15 +34,24 @@ internal fun BookPlayContent(
   useLandscapeLayout: Boolean,
 ) {
   val seekTarget = viewState.seekTarget
+  val artworkKey = androidx.compose.runtime.remember(bookId, seekTarget?.chapterId) {
+    fun String.remote() = startsWith("https://", true) || startsWith("http://", true)
+    seekTarget?.chapterId?.takeIf { bookId.value.remote() && it.value.remote() }?.let { trackArtworkCoverKey(bookId, it) }
+  }
   val currentSeekTarget = rememberUpdatedState(seekTarget)
   val seek = { position: Duration ->
     if (currentSeekTarget.value == seekTarget) onSeek(position)
   }
   if (useLandscapeLayout) {
-    Row(Modifier.padding(contentPadding)) {
+    Row(
+      Modifier.padding(contentPadding),
+    ) {
       CoverRow(
         bookId = bookId,
-        cover = viewState.cover,
+        artworkKey = artworkKey,
+        cover = viewState.trackArtwork ?: viewState.chapterCoverUrl ?: viewState.cover,
+        fallbackCover = viewState.cover,
+        loading = viewState.trackArtworkLoading,
         onPlayClick = onPlayClick,
         sleepTimerState = viewState.sleepTimerState,
         modifier = Modifier
@@ -88,11 +98,16 @@ internal fun BookPlayContent(
       }
     }
   } else {
-    Column(Modifier.padding(contentPadding)) {
+    Column(
+      Modifier.padding(contentPadding),
+    ) {
       CoverRow(
         bookId = bookId,
+        artworkKey = artworkKey,
         onPlayClick = onPlayClick,
-        cover = viewState.cover,
+        cover = viewState.trackArtwork ?: viewState.chapterCoverUrl ?: viewState.cover,
+        fallbackCover = viewState.cover,
+        loading = viewState.trackArtworkLoading,
         sleepTimerState = viewState.sleepTimerState,
         modifier = Modifier
           .fillMaxWidth()
@@ -130,7 +145,7 @@ internal fun BookPlayContent(
         loading = viewState.loading,
         live = viewState.isLive,
       )
-      Spacer(modifier = Modifier.size(24.dp))
+      Spacer(modifier = Modifier.size(40.dp))
     }
   }
 }

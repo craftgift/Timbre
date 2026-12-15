@@ -3,17 +3,28 @@ package voice.core.extension
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import voice.core.extension.engine.ChapterItem
+import voice.core.extension.engine.ExtensionSourceMeta
 import voice.core.extension.engine.SearchItem
 import voice.core.extension.engine.SourceContract
 import voice.core.logging.api.Logger
 import voice.core.online.DEFAULT_DISCOVER_PAGE_SIZE
 import voice.core.online.ExtensionOnlineSource
 import voice.core.online.OnlineChapter
+import voice.core.online.OnlineChapterPage
+import voice.core.online.OnlineChapterPagingOptions
 import voice.core.online.OnlineRecommendGroup
 import voice.core.online.OnlineSearchResult
 import voice.core.online.OnlineSourceInfo
+import voice.core.online.OnlineSubtitleCue
+import voice.core.online.OnlineTrackSource
 import voice.core.online.ResolvedStream
 import java.util.LinkedHashMap
 
@@ -235,14 +246,75 @@ public class ExtensionSourceBackend(
     items.forEach { item ->
       chapterExtras.put("$sourceId/$bookId/${item.id}", item.extra)
     }
-    return items.map { item ->
-      OnlineChapter(
-        id = item.id,
-        title = item.title,
-        durationSeconds = item.durationSeconds.toInt(),
-        order = item.order,
-      )
+    return items.map { it.toOnlineChapter() }
+  }
+
+  private fun ChapterItem.toOnlineChapter() = OnlineChapter(
+    id = id,
+    title = title,
+    durationSeconds = durationSeconds.toInt(),
+    order = order,
+    artist = artist,
+    cover = cover,
+  )
+
+  override suspend fun supportsChapterPaging(source: String): Boolean {
+    val id = sourceId(source)
+    return manager.installed().any { pkg ->
+      pkg.isSourceEnabled(id) && pkg.manifest.sources.any {
+        it.id == id && ExtensionSourceMeta.CAP_CHAPTER_PAGING in it.capabilities
+      }
     }
+  }
+
+  override suspend fun chapterPagingOptions(source: String): OnlineChapterPagingOptions {
+    val id = sourceId(source)
+    val options = manager.installed().asSequence()
+      .filter { it.isSourceEnabled(id) }
+      .flatMap { it.manifest.sources.asSequence() }
+      .firstOrNull { it.id == id }
+      ?.chapterPagingOptions
+    return options?.let { OnlineChapterPagingOptions(it.pageSize, it.prefetchDistance) }
+      ?: OnlineChapterPagingOptions()
+  }
+
+  override suspend fun chapterPage(
+    source: String,
+    bookId: String,
+    page: Int,
+    size: Int,
+    cursor: String?,
+  ): OnlineChapterPage {
+    require(page > 0 && size in 1..100)
+    if (!supportsChapterPaging(source)) return OnlineChapterPage(chapters(source, bookId))
+    val id = sourceId(source)
+    val base = linkedMapOf<String, Any>("bookId" to bookId, "page" to page, "size" to size)
+    cursor?.let { base["cursor"] = it }
+    val extras = searchExtras.get("$id/$bookId")?.let { JsonObject(it - "cursor") }
+    val result = engineProvider.useEngine(id) {
+      it.invoke("chapters", params(base, extras))
+    }
+    val parsed = SourceContract.parseChapterPage(result, size, (page - 1) * size)
+    parsed.items.forEach { chapterExtras.put("$id/$bookId/${it.id}", it.extra) }
+    return OnlineChapterPage(
+      parsed.items.map { it.toOnlineChapter() },
+      parsed.nextCursor,
+      parsed.isStream,
+    )
+  }
+
+  override fun captureTrack(
+    source: String,
+    bookId: String,
+    chapterId: String,
+    order: Int?,
+  ): OnlineTrackSource {
+    val id = sourceId(source)
+    val extras = chapterExtras.get("$id/$bookId/$chapterId")
+    return OnlineTrackSource(
+      audio = { resolveAudio(id, bookId, chapterId, order, extras) },
+      subtitles = { resolveSubtitles(source, bookId, chapterId, extras) },
+    )
   }
 
   override suspend fun resolveDirectUrl(
@@ -253,6 +325,16 @@ public class ExtensionSourceBackend(
   ): ResolvedStream? {
     val sourceId = sourceId(source)
     val extras = chapterExtras.get("$sourceId/$bookId/$chapterId")
+    return resolveAudio(sourceId, bookId, chapterId, order, extras)
+  }
+
+  private suspend fun resolveAudio(
+    sourceId: String,
+    bookId: String,
+    chapterId: String,
+    order: Int?,
+    extras: JsonObject?,
+  ): ResolvedStream {
     val base = linkedMapOf<String, Any>("bookId" to bookId, "chapterId" to chapterId)
     // 章节附加字段是进程内 LRU（200 条）：冷启动、大书一次塞满之后，
     // 有些源在 audio 阶段就只剩 bookId/chapterId 可用，只能自己回头一页页
@@ -272,7 +354,79 @@ public class ExtensionSourceBackend(
     return ResolvedStream(parsed.url, parsed.headers)
   }
 
+  /** Subtitles are opt-in via the manifest `subtitles` capability. */
+  override suspend fun subtitlesSupported(
+    source: String,
+    bookId: String,
+  ): Boolean {
+    val sourceId = sourceId(source)
+    return manager.installed().any { installed ->
+      installed.isSourceEnabled(sourceId) &&
+        installed.manifest.sources.any {
+          it.id == sourceId && ExtensionSourceMeta.CAP_SUBTITLES in it.capabilities
+        }
+    }
+  }
+
+  override suspend fun subtitles(
+    source: String,
+    bookId: String,
+    chapterId: String,
+  ): List<OnlineSubtitleCue> = resolveSubtitles(
+    source, bookId, chapterId, chapterExtras.get("${sourceId(source)}/$bookId/$chapterId"),
+  )
+
+  private suspend fun resolveSubtitles(
+    source: String,
+    bookId: String,
+    chapterId: String,
+    extras: JsonObject?,
+  ): List<OnlineSubtitleCue> {
+    if (!subtitlesSupported(source, bookId)) return emptyList()
+    val sourceId = sourceId(source)
+    val params = params(
+      base = linkedMapOf("bookId" to bookId, "chapterId" to chapterId),
+      extras = extras,
+    )
+    val json = engineProvider.useEngine(sourceId) {
+      it.invoke("subtitles", params)
+    }
+    return parseSubtitleCues(json)
+  }
+
+  /**
+   * The `subtitles` stage returns `[{start, end, text}]` in ms. `end` is
+   * optional: it falls back to the next cue's start so highlighting never
+   * stalls between cues, and to a short default on the last one.
+   */
+  private fun parseSubtitleCues(json: String): List<OnlineSubtitleCue> {
+    val root = runCatching { Json.parseToJsonElement(json) }.getOrNull() ?: return emptyList()
+    val array = root as? JsonArray ?: return emptyList()
+    data class RawCue(
+      val startMs: Long,
+      val endMs: Long?,
+      val text: String,
+    )
+    val raws = array.mapNotNull { element ->
+      val obj = element as? JsonObject ?: return@mapNotNull null
+      val start = obj["start"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+      val text = obj["text"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+      RawCue(startMs = start, endMs = obj["end"]?.jsonPrimitive?.longOrNull, text = text)
+    }.sortedBy { it.startMs }
+    return raws.mapIndexed { index, raw ->
+      val end = raw.endMs
+        ?: raws.getOrNull(index + 1)?.startMs
+        ?: raw.startMs + DEFAULT_CUE_DURATION_MS
+      OnlineSubtitleCue(startMs = raw.startMs, endMs = end, text = raw.text)
+        .takeIf { it.endMs > it.startMs && it.text.isNotBlank() }
+    }.filterNotNull()
+  }
+
   private fun sourceId(source: String): String = source.removePrefix(ExtensionEngineProvider.SOURCE_PREFIX)
+
+  private companion object {
+    private const val DEFAULT_CUE_DURATION_MS = 4_000L
+  }
 
   private fun params(
     base: LinkedHashMap<String, Any>,

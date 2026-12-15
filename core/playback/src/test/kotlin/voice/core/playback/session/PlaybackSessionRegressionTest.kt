@@ -133,6 +133,7 @@ class PlaybackSessionRegressionTest {
     }
     val online = mockk<OnlinePlaybackCatalog> {
       every { shelfBooks() } returns flowOf(emptyList())
+      every { chapterWindowsVersion } returns MutableStateFlow(0)
       every { isOnlineBookId(id) } returns false
     }
     BookPlaylistSynchronizer(repo, contentRepo, online, provider, backgroundScope).attachTo(player)

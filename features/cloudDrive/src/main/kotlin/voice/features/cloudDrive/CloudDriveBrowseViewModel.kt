@@ -76,20 +76,17 @@ class CloudDriveBrowseViewModel(
       state.update { it.copy(busy = true, error = null) }
       work = scope.launch {
         try {
-          // Navigate before the folder is assembled: the playback screen shows
-          // its loading state, so a folder with thousands of entries no longer
-          // freezes the list for the length of the import.
-          navigator.goTo(Destination.Playback(library.bookId(accountId, folder.id)))
+          // Leaving this screen cancels work, so finish the player handoff here.
           val book = playback.prepare(accountId, folder, snapshot.entries, entry)
           ensureCurrent(current)
           player.playBook(book, autoPlay = false)
+          ensureCurrent(current)
+          navigator.goTo(Destination.Playback(book.id))
         } catch (error: CancellationException) {
           throw error
         } catch (error: Exception) {
           if (current == generation) {
             state.update { it.copy(error = error.toViewError()) }
-            // the screen is already open and would stay on its loading state
-            navigator.goBack()
           }
         } finally {
           if (current == generation) state.update { it.copy(busy = false) }
@@ -130,6 +127,7 @@ class CloudDriveBrowseViewModel(
         val mapped = folder != null && runCatching {
           library.mappings().first().any { it.accountId == accountId && it.entry.id == folder.id }
         }.getOrDefault(false)
+        ensureCurrent(current)
         state.update { it.copy(entries = entries, alreadyMapped = mapped) }
       } catch (error: CancellationException) {
         throw error

@@ -1,11 +1,15 @@
 package voice.core.playback.session
 
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -46,6 +50,9 @@ class BookPlaylistSynchronizer(
   private var player: Player? = null
   private var job: Job? = null
   private var onlineJob: Job? = null
+  private var windowJob: Job? = null
+  private var windowBookId: BookId? = null
+  private var windowRetryJob: Job? = null
   private var lastMediaId: String? = null
   private var lastBookId: BookId? = null
 
@@ -68,8 +75,67 @@ class BookPlaylistSynchronizer(
    */
   private var syncedItemIds: List<String>? = null
 
+  private val windowListener = object : Player.Listener {
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = requestChapterWindow()
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+      if (isPlaying) requestChapterWindow()
+      updateWindowRetry()
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+      if (playWhenReady) requestChapterWindow()
+      updateWindowRetry()
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+      if (playbackState == Player.STATE_ENDED) requestChapterWindow(force = true)
+      updateWindowRetry()
+    }
+  }
+
+  private fun updateWindowRetry() {
+    val player = player ?: return
+    if (!player.playWhenReady || player.playbackState == Player.STATE_IDLE) {
+      windowRetryJob?.cancel()
+      windowRetryJob = null
+    } else if (windowRetryJob?.isActive != true) {
+      windowRetryJob = scope.launch {
+        while (true) {
+          delay(5_000)
+          requestChapterWindow()
+        }
+      }
+    }
+  }
+
+  private fun requestChapterWindow(force: Boolean = player?.playbackState == Player.STATE_ENDED) {
+    val player = player ?: return
+    if (!player.playWhenReady) return
+    val mediaId = player.currentMediaItem?.mediaId?.toMediaIdOrNull() ?: return
+    val bookId = mediaId.bookId ?: return
+    if (!onlinePlaybackCatalog.isOnlineBookId(bookId)) return
+    val chapterId = mediaId.realChapterId ?: return
+    if (windowJob?.isActive == true && windowBookId == bookId) return
+    windowJob?.cancel()
+    windowBookId = bookId
+    windowJob = scope.launch {
+      try {
+        onlinePlaybackCatalog.ensureChapterWindow(bookId, chapterId, force)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Logger.w(e, "Could not extend the chapter window of $bookId")
+      }
+    }
+  }
+
   fun attachTo(player: Player) {
+    this.player?.removeListener(windowListener)
+    windowJob?.cancel()
+    windowRetryJob?.cancel()
     this.player = player
+    player.addListener(windowListener)
     job?.cancel()
     onlineJob?.cancel()
     job = scope.launch {
@@ -91,14 +157,18 @@ class BookPlaylistSynchronizer(
       // the online shelf has no room row: refreshed chapters arrive here.
       // The chapter ids are compared before the book is assembled, so the
       // frequent position persists (which also emit) stay cheap.
-      onlinePlaybackCatalog.shelfBooks().collectLatest { books ->
+      combine(
+        onlinePlaybackCatalog.shelfBooks(),
+        onlinePlaybackCatalog.chapterWindowsVersion,
+      ) { books, _ -> books }.collectLatest { books ->
         val player = this@BookPlaylistSynchronizer.player ?: return@collectLatest
         val bookId = player.currentBookId() ?: return@collectLatest
         if (!onlinePlaybackCatalog.isOnlineBookId(bookId)) return@collectLatest
         val online = books.firstOrNull { OnlineUri.buildBookUri(it.source, it.bookId) == bookId.value }
-          ?: return@collectLatest
-        val chapterIds = online.chapters.map { ChapterId(OnlineUri.build(online.source, online.bookId, it.id)) }
-        if (chapterIds == syncedChapters) return@collectLatest
+        if (online != null) {
+          val chapterIds = online.chapters.map { ChapterId(OnlineUri.build(online.source, online.bookId, it.id)) }
+          if (chapterIds == syncedChapters) return@collectLatest
+        }
         val book = onlinePlaybackCatalog.book(bookId) ?: return@collectLatest
         syncMutex.withLock {
           syncBook(player, book)
@@ -179,7 +249,37 @@ class BookPlaylistSynchronizer(
       Logger.w("Could not synchronize the playlist of ${book.id}")
       return
     }
-    player.setMediaItems(items, currentIndex, player.currentPosition)
+    val continueAtNext = player.playbackState == Player.STATE_ENDED && player.playWhenReady &&
+      currentIndex + 1 < items.size
+    val firstIdentity = items.first().playlistIdentity()
+    val drop = (0 until playlistSize).firstOrNull {
+      player.getMediaItemAt(it).playlistIdentity() == firstIdentity
+    } ?: -1
+    val retained = playlistSize - drop
+    if (drop > 0 && player.currentMediaItemIndex >= drop && retained <= items.size &&
+      (0 until retained).all {
+        player.getMediaItemAt(drop + it).playlistIdentity() == items[it].playlistIdentity()
+      }
+    ) {
+      // Keep the existing sources (and their buffered audio) when a chapter
+      // window slides forward. Duration healing may change media ids, so only
+      // stable identities are compared and retained sources stay untouched.
+      if (retained < items.size) player.addMediaItems(items.drop(retained))
+      player.removeMediaItems(0, drop)
+      if (continueAtNext) {
+        player.seekTo(currentIndex + 1, 0)
+        player.play()
+      }
+      syncedItemIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+      syncedChapters = book.content.chapters
+      return
+    }
+    player.setMediaItems(
+      items,
+      if (continueAtNext) currentIndex + 1 else currentIndex,
+      if (continueAtNext) 0L else player.currentPosition,
+    )
+    if (continueAtNext) player.play()
     syncedItemIds = items.map { it.mediaId }
     syncedChapters = book.content.chapters
   }

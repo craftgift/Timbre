@@ -16,3 +16,6 @@ internal annotation class AuthorAudiobookFoldersStore
 
 @Qualifier
 internal annotation class BookshelfMigrationDoneStore
+
+@Qualifier
+internal annotation class LocalSaveGrantsStore

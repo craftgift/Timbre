@@ -1,0 +1,19 @@
+{
+  "id": "com.timbre.ximalaya",
+  "name": "喜马拉雅",
+  "version": "1.0.0",
+  "author": "Timbre",
+  "description": "喜马拉雅接口源：搜索、专辑章节、音频直链、网页登录；发现页提供猜你喜欢与多个频道热门专辑。",
+  "homepage": "https://www.ximalaya.com/",
+  "allowInsecure": false,
+  "sources": [
+    {
+      "id": "ximalaya",
+      "name": "喜马拉雅",
+      "script": "ximalaya.js",
+      "capabilities": ["search", "chapters", "audio", "login", "subtitles"],
+      "description": "搜索专辑、按专辑取章节、取音频直链、AI 文稿字幕；支持在 App 内登录喜马拉雅账号（会员/已购内容需要登录）。",
+      "recommenderConfig": "ximalaya_rec.json"
+    }
+  ]
+}

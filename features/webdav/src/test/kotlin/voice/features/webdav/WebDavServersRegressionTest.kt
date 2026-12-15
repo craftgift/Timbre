@@ -11,6 +11,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -183,6 +184,49 @@ class WebDavServersRegressionTest {
 
       assertNull(states.value.dialog)
       coVerify(exactly = 1) { library.saveServer("A", "$ROOT/A", "reader", "validation-password", false, null) }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun `failed server read can be retried from the same screen`() = runTest {
+    val server = WebDavServer("nas", "NAS", ROOT, "reader", "cipher", false)
+    var failed = true
+    every { library.servers() } returns flow {
+      if (failed) throw IOException("read failed")
+      emit(listOf(server))
+    }
+    val viewModel = model()
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { viewModel.viewState() }.test {
+      val _ = awaitState { it.loadFailed }
+      failed = false
+      viewModel.retryLoad()
+      val restored = awaitState { it.servers == listOf(server) }
+      assertEquals(false, restored.loadFailed)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun `failed deletion keeps a retryable dialog and ignores repeated confirmation`() = runTest {
+    val server = WebDavServer("nas", "NAS", ROOT, "reader", "cipher", false)
+    var attempts = 0
+    coEvery { library.deleteServer(server.id) } coAnswers {
+      if (++attempts == 1) throw IOException("write failed")
+    }
+    val viewModel = model()
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { viewModel.viewState() }.test {
+      awaitItem()
+      viewModel.requestDelete(server)
+      viewModel.confirmDelete()
+      viewModel.confirmDelete()
+      val failed = awaitState { it.deleteFailed }
+      assertEquals(false, failed.deleting)
+      assertEquals(server, failed.deleteCandidate)
+      assertEquals(1, attempts)
+      viewModel.confirmDelete()
+      val _ = awaitState { it.deleteCandidate == null }
+      assertEquals(2, attempts)
       cancelAndIgnoreRemainingEvents()
     }
   }

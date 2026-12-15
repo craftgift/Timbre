@@ -17,6 +17,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +83,7 @@ class VoicePlayerTest {
 
   private val seekTimeStore = MemoryDataStore(2)
   private val autoRewindAmountStore = MemoryDataStore(2)
+  private val btSkipToChapterStore = MemoryDataStore(false)
 
   private val internalPlayer = TestExoPlayerBuilder(ApplicationProvider.getApplicationContext())
     .setMediaSourceFactory(
@@ -121,6 +123,7 @@ class VoicePlayerTest {
     every { sessionResets } returns this@VoicePlayerTest.sessionResets
     coEvery { book(any()) } returns null
     every { isOnlineBookId(any()) } returns false
+    coEvery { supportsChapterPaging(any()) } returns true
     every { acknowledgeSessionReset(any()) } just Runs
     coEvery { onlineCover(any()) } returns null
   }
@@ -135,10 +138,9 @@ class VoicePlayerTest {
     currentBookStoreId = mockk {
       every { data } returns flowOf(bookId)
     },
+    playbackModes = MemoryDataStore(emptyMap<String, Int>()),
     seekTimeStore = seekTimeStore,
-    btSkipToChapterStore = mockk {
-      every { data } returns flowOf(false)
-    },
+    btSkipToChapterStore = btSkipToChapterStore,
     autoRewindAmountStore = autoRewindAmountStore,
     scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher()),
     mediaItemProvider = mediaItemProvider,
@@ -288,6 +290,132 @@ class VoicePlayerTest {
     assertTrue(player.playWhenReady)
     assertEquals(expected = 1, actual = player.currentMediaItemIndex)
     assertTrue(player.currentPosition >= 19_999)
+  }
+
+  @Test
+  fun `online next waits for one chapter and keeps a paused player paused`() = scope.runTest {
+    assertOnlineNext(playing = false)
+  }
+
+  @Test
+  fun `online next waits for one chapter and keeps playback requested`() = scope.runTest {
+    assertOnlineNext(playing = true)
+  }
+
+  @Test
+  fun `bluetooth chapter next requests the next online item`() = scope.runTest {
+    btSkipToChapterStore.updateData { true }
+    assertOnlineNext(playing = false, bluetooth = true)
+  }
+
+  private suspend fun TestScope.assertOnlineNext(playing: Boolean, bluetooth: Boolean = false) {
+    val first = chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))
+    val second = chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))
+    setMediaItems(listOf(first))
+    player.seekTo(0, 3_000)
+    player.prepare()
+    awaitReady()
+    every { onlinePlaybackCatalog.isOnlineBookId(bookId) } returns true
+    coEvery { onlinePlaybackCatalog.book(bookId) } answers { currentBook }
+    val resolved = CompletableDeferred<Unit>()
+    coEvery { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) } coAnswers {
+      resolved.await()
+      currentBook = book(listOf(first, second), bookId)
+    }
+    if (playing) player.play()
+
+    if (bluetooth) {
+      player.seekToNext()
+      player.seekToNext()
+    } else {
+      player.seekToNextMediaItem()
+      player.seekToNextMediaItem()
+    }
+    player.shouldHavePosition(0, 3_000)
+    coVerify(exactly = 1) { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) }
+    resolved.complete(Unit)
+    player.shouldHavePosition(1, 0)
+    assertEquals(playing, player.playWhenReady)
+    assertEquals(2, player.mediaItemCount)
+  }
+
+  @Test
+  fun `failed online next keeps the current position and allows a later retry`() = scope.runTest {
+    val first = chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))
+    val second = chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))
+    setMediaItems(listOf(first))
+    player.seekTo(0, 3_000)
+    player.prepare()
+    awaitReady()
+    player.play()
+    every { onlinePlaybackCatalog.isOnlineBookId(bookId) } returns true
+    coEvery { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) } throws IllegalStateException("offline")
+
+    player.forceSeekToNext()
+    player.shouldHavePosition(0, 3_000)
+    coEvery { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) } coAnswers {
+      currentBook = book(listOf(first, second), bookId)
+    }
+    coEvery { onlinePlaybackCatalog.book(bookId) } answers { currentBook }
+    player.forceSeekToNext()
+    player.shouldHavePosition(1, 0)
+    assertTrue(player.playWhenReady)
+    coVerify(exactly = 2) { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) }
+  }
+
+  @Test
+  fun `pending next for another book does not swallow the new books next click`() = scope.runTest {
+    val mark = ChapterMark(startMs = 0, endMs = 60_000, name = null)
+    val first = chapter(mark)
+    setMediaItems(listOf(first))
+    every { onlinePlaybackCatalog.isOnlineBookId(bookId) } returns true
+    val resolved = CompletableDeferred<Unit>()
+    coEvery { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) } coAnswers { resolved.await() }
+    coEvery { onlinePlaybackCatalog.book(bookId) } returns book(listOf(first, chapter(mark)), bookId)
+    player.forceSeekToNext()
+    coVerify(exactly = 1) { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) }
+
+    val replacement = BookId(Uuid.random().toString())
+    currentBook = book(listOf(first, chapter(mark), chapter(mark)), replacement)
+    internalPlayer.setMediaItems(mediaItemProvider.playbackItems(currentBook))
+    player.forceSeekToNext()
+    player.shouldHavePosition(1, 0)
+
+    resolved.complete(Unit)
+    player.shouldHavePosition(1, 0)
+    assertEquals(3, player.mediaItemCount)
+    assertFalse(player.playWhenReady)
+  }
+
+  @Test
+  fun `online next response cannot move a replacement playlist`() = scope.runTest {
+    val first = chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))
+    val second = chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))
+    setMediaItems(listOf(first))
+    every { onlinePlaybackCatalog.isOnlineBookId(bookId) } returns true
+    val resolved = CompletableDeferred<Unit>()
+    coEvery { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) } coAnswers { resolved.await() }
+    coEvery { onlinePlaybackCatalog.book(bookId) } returns book(listOf(first, second), bookId)
+    player.forceSeekToNext()
+    player.clearMediaItems()
+
+    resolved.complete(Unit)
+    assertEquals(0, player.mediaItemCount)
+  }
+
+  @Test
+  fun `nonpaged online source keeps the existing last chapter seek behavior`() = scope.runTest {
+    setMediaItems(listOf(chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))))
+    player.seekTo(0, 3_000)
+    player.prepare()
+    awaitReady()
+    every { onlinePlaybackCatalog.isOnlineBookId(bookId) } returns true
+    coEvery { onlinePlaybackCatalog.supportsChapterPaging(bookId) } returns false
+    player.play()
+
+    player.forceSeekToNext()
+    assertTrue(player.currentPosition >= 59_999)
+    coVerify(exactly = 0) { onlinePlaybackCatalog.ensureChapterWindow(any(), any(), any()) }
   }
 
   @Test

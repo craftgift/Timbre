@@ -32,10 +32,12 @@ import voice.core.data.MarkData
 import voice.core.data.PlaybackPosition
 import voice.core.data.sleeptimer.SleepTimerPreference
 import voice.core.featureflag.MemoryFeatureFlag
+import voice.core.online.OnlineSubtitleCue
 import voice.core.online.OnlineUri
 import voice.core.playback.CurrentBookResolver
 import voice.core.playback.LivePlaybackState
 import voice.core.playback.PlayerController
+import voice.core.playback.PlaybackMode
 import voice.core.playback.overlay
 import voice.core.playback.playstate.PlayStateManager
 import voice.core.sleeptimer.SleepTimer
@@ -81,7 +83,10 @@ class BookPlayViewModelTest {
     }
   }
 
-  private val player = mockk<PlayerController>()
+  private val playbackMode = MutableStateFlow(PlaybackMode.Sequential)
+  private val player = mockk<PlayerController> {
+    every { playbackModeFlow() } returns playbackMode
+  }
   private val playStateManager = mockk<PlayStateManager> {
     every { playStateFlow } returns MutableStateFlow(PlayStateManager.PlayState.Paused)
   }
@@ -102,9 +107,11 @@ class BookPlayViewModelTest {
     },
     sleepTimer = sleepTimer,
     playStateManager = playStateManager,
+    sidecarReader = voice.core.data.TrackSidecarReader { _, _ -> voice.core.data.TrackSidecars() },
     onlinePlaybackCatalog = mockk {
       every { isOnlineBookId(any()) } returns false
       every { playbackErrors } returns MutableSharedFlow()
+      coEvery { supportsChapterPaging(any()) } returns false
     },
     currentBookStoreId = currentBookStoreId,
     navigator = mockk(),
@@ -132,23 +139,30 @@ class BookPlayViewModelTest {
     kioskModeFeatureFlag = MemoryFeatureFlag(false),
   )
 
-  private fun viewModelFor(book: Book): BookPlayViewModel = BookPlayViewModel(
+  private fun viewModelFor(
+    book: Book,
+    books: MutableStateFlow<Book> = MutableStateFlow(book),
+    reader: voice.core.data.TrackSidecarReader = voice.core.data.TrackSidecarReader { _, _ -> voice.core.data.TrackSidecars() },
+  ): BookPlayViewModel = BookPlayViewModel(
     bookRepository = mockk {
       coEvery { get(book.id) } returns book
-      every { flow(book.id) } returns MutableStateFlow(book)
+      every { flow(book.id) } returns books
       every { positionFlow(book.id) } returns MutableStateFlow<PlaybackPosition?>(null)
     },
     currentBookResolver = mockk {
       coEvery { book(book.id) } returns book
     },
     player = mockk {
+      every { playbackModeFlow() } returns MutableStateFlow(PlaybackMode.Sequential)
       every { pauseIfCurrentBookDifferentFrom(book.id) } just Runs
     },
     sleepTimer = sleepTimer,
     playStateManager = playStateManager,
+    sidecarReader = reader,
     onlinePlaybackCatalog = mockk {
       every { isOnlineBookId(any()) } returns false
       every { playbackErrors } returns MutableSharedFlow()
+      coEvery { supportsChapterPaging(any()) } returns false
     },
     currentBookStoreId = MemoryDataStore(null),
     navigator = mockk(),
@@ -165,6 +179,50 @@ class BookPlayViewModelTest {
     experimentalPlaybackPersistenceFeatureFlag = MemoryFeatureFlag(false),
     kioskModeFeatureFlag = MemoryFeatureFlag(false),
   )
+
+  @Test
+  fun `local track changes clear old artwork and replace lyrics`() = scope.runTest {
+    val books = MutableStateFlow(book)
+    val vm = viewModelFor(book, books) { _, id ->
+      val first = id == book.currentChapter.id
+      voice.core.data.TrackSidecars(
+        cover = if (first) byteArrayOf(1) else null,
+        lyrics = (if (first) "[00:01]one" else "[00:02]two").encodeToByteArray(),
+      )
+    }
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { vm.viewState() }.test {
+      var state = awaitItem()
+      while (state?.subtitles?.firstOrNull()?.text != "one") state = awaitItem()
+      assertEquals(1.toByte(), state.trackArtwork?.single())
+      books.value = book.copy(content = book.content.copy(currentChapter = book.chapters.first().id))
+      do {
+        state = awaitItem()
+      } while (state?.subtitles?.firstOrNull()?.text != "two")
+      assertEquals(null, state.trackArtwork)
+      assertEquals(2000L, state.subtitles.single().startMs)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun `playback mode follows controller independently of live persistence`() = scope.runTest {
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) { viewModel.viewState() }.test {
+      var initial = awaitItem()
+      while (initial == null) initial = awaitItem()
+      assertEquals(PlaybackMode.Sequential, initial.playbackMode)
+      playbackMode.value = PlaybackMode.Shuffle
+      assertEquals(PlaybackMode.Shuffle, awaitItem()?.playbackMode)
+      playbackMode.value = PlaybackMode.RepeatAll
+      assertEquals(PlaybackMode.RepeatAll, awaitItem()?.playbackMode)
+    }
+  }
+
+  @Test
+  fun `playback mode click delegates to controller`() {
+    every { player.cyclePlaybackMode() } just Runs
+    viewModel.cyclePlaybackMode()
+    verify { player.cyclePlaybackMode() }
+  }
 
   @Test
   fun sleepTimerValueChanging() = scope.runTest {
@@ -217,36 +275,42 @@ class BookPlayViewModelTest {
     assertEquals(
       expected = listOf(
         BookPlayDialogViewState.SelectChapterDialog.ItemViewState(
+          target = PlaybackSeekTarget(book.id, book.chapters[0].id, 0L),
           number = 1,
           name = "Chapter Start",
           active = false,
           time = "0:00",
         ),
         BookPlayDialogViewState.SelectChapterDialog.ItemViewState(
+          target = PlaybackSeekTarget(book.id, book.chapters[0].id, 2.minutes.inWholeMilliseconds),
           number = 2,
           name = "Middle Section",
           active = false,
           time = "2:00",
         ),
         BookPlayDialogViewState.SelectChapterDialog.ItemViewState(
+          target = PlaybackSeekTarget(book.id, book.chapters[0].id, 4.minutes.inWholeMilliseconds),
           number = 3,
           name = "Final Section",
           active = false,
           time = "4:00",
         ),
         BookPlayDialogViewState.SelectChapterDialog.ItemViewState(
+          target = PlaybackSeekTarget(book.id, book.chapters[1].id, 0L),
           number = 4,
           name = "Chapter Start",
           active = false,
           time = "5:00",
         ),
         BookPlayDialogViewState.SelectChapterDialog.ItemViewState(
+          target = PlaybackSeekTarget(book.id, book.chapters[1].id, 2.minutes.inWholeMilliseconds),
           number = 5,
           name = "Middle Section",
           active = true,
           time = "7:00",
         ),
         BookPlayDialogViewState.SelectChapterDialog.ItemViewState(
+          target = PlaybackSeekTarget(book.id, book.chapters[1].id, 4.minutes.inWholeMilliseconds),
           number = 6,
           name = "Final Section",
           active = false,
@@ -291,9 +355,9 @@ class BookPlayViewModelTest {
     viewModel.onCurrentChapterClick()
     yield()
 
-    assertIs<BookPlayDialogViewState.SelectChapterDialog>(viewModel.dialogState.value)
+    val dialog = assertIs<BookPlayDialogViewState.SelectChapterDialog>(viewModel.dialogState.value)
 
-    viewModel.onChapterClick(number = 2)
+    viewModel.onChapterClick(dialog.items[1].target)
     yield()
 
     // Verify player.setPosition was called with correct parameters
@@ -307,6 +371,39 @@ class BookPlayViewModelTest {
     }
 
     assertEquals(expected = null, actual = viewModel.dialogState.value)
+  }
+
+  @Test
+  fun `chapter selection follows the original mark when the window slides`() = scope.runTest {
+    every { player.setPosition(any(), any(), any()) } just Runs
+    viewModel.onCurrentChapterClick()
+    yield()
+    val dialog = assertIs<BookPlayDialogViewState.SelectChapterDialog>(viewModel.dialogState.value)
+    val chapters = book.chapters.drop(1) + chapter()
+    val shifted = Book(book.content.copy(chapters = chapters.map { it.id }), chapters)
+    coEvery { currentBookResolver.book(book.id) } returns shifted
+
+    viewModel.onChapterClick(dialog.items[5].target)
+    yield()
+
+    verify(exactly = 1) {
+      player.setPosition(book = shifted, chapterId = book.chapters[1].id, positionInChapterMs = 4.minutes.inWholeMilliseconds)
+    }
+  }
+
+  @Test
+  fun `chapter selection ignores an evicted chapter instead of seeking to its replacement`() = scope.runTest {
+    viewModel.onCurrentChapterClick()
+    yield()
+    val dialog = assertIs<BookPlayDialogViewState.SelectChapterDialog>(viewModel.dialogState.value)
+    val chapters = book.chapters.drop(1) + chapter()
+    coEvery { currentBookResolver.book(book.id) } returns Book(book.content.copy(chapters = chapters.map { it.id }), chapters)
+
+    viewModel.onChapterClick(dialog.items[1].target)
+    yield()
+
+    verify(exactly = 0) { player.setPosition(any(), any(), any()) }
+    assertEquals(null, viewModel.dialogState.value)
   }
 
   @Test
@@ -594,6 +691,21 @@ class BookPlayViewModelTest {
   }
 
   @Test
+  fun `single item chapter navigation is available only for paged sources`() = scope.runTest {
+    val id = BookId(OnlineUri.buildBookUri(SOURCE, ONLINE_BOOK_ID))
+    val single = largeBook(1, 0).update { it.copy(id = id) }
+    for (paged in listOf(false, true)) {
+      val model = onlineViewModel(id, paged = paged, bookFlow = MutableStateFlow(single))
+      backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
+        var state = awaitItem()
+        while (state == null || (paged && !state.showPreviousNextButtons)) state = awaitItem()
+        assertEquals(paged, state.showPreviousNextButtons)
+        assertEquals(paged, state.chapterName != null)
+      }
+    }
+  }
+
+  @Test
   fun `a paused online book does not report loading while the player buffers`() = scope.runTest {
     val onlineBookId = BookId(OnlineUri.buildBookUri(SOURCE, ONLINE_BOOK_ID))
     val viewModel = onlineViewModel(
@@ -632,7 +744,7 @@ class BookPlayViewModelTest {
       viewModel.viewState()
     }.test {
       var state = awaitItem()
-      while (state == null) {
+      while (state == null || state.trackArtworkLoading) {
         state = awaitItem()
       }
       assertEquals(expected = false, actual = state.skipSilence)
@@ -648,6 +760,131 @@ class BookPlayViewModelTest {
     }
   }
 
+  @Test
+  fun `subtitle probe exposes availability and loads cues for the current chapter`() = scope.runTest {
+    val onlineBookId = BookId(OnlineUri.buildBookUri(SOURCE, ONLINE_BOOK_ID))
+    val cues = listOf(
+      OnlineSubtitleCue(startMs = 0L, endMs = 4_000L, text = "first"),
+      OnlineSubtitleCue(startMs = 4_000L, endMs = 8_000L, text = "second"),
+    )
+    val viewModel = onlineViewModel(
+      onlineBookId = onlineBookId,
+      subtitlesSupported = true,
+      subtitleGate = CompletableDeferred<List<OnlineSubtitleCue>>().apply { complete(cues) },
+    )
+
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) {
+      viewModel.viewState()
+    }.test {
+      var state = awaitItem()
+      // the frame after the probe flips available=true still shows the
+      // remember-default empty cues: settle on the fetched result instead
+      while (state == null || !state.subtitlesAvailable || state.subtitlesLoading || state.subtitles.isEmpty()) {
+        state = awaitItem()
+      }
+      assertEquals(expected = true, actual = state.subtitlesAvailable)
+      assertEquals(expected = cues, actual = state.subtitles)
+      assertEquals(expected = false, actual = state.subtitlesLoading)
+    }
+  }
+
+  @Test
+  fun `subtitle cues report loading while the fetch is in flight`() = scope.runTest {
+    val onlineBookId = BookId(OnlineUri.buildBookUri(SOURCE, ONLINE_BOOK_ID))
+    val cues = listOf(OnlineSubtitleCue(startMs = 0L, endMs = 4_000L, text = "first"))
+    val gate = CompletableDeferred<List<OnlineSubtitleCue>>()
+    val viewModel = onlineViewModel(
+      onlineBookId = onlineBookId,
+      subtitlesSupported = true,
+      subtitleGate = gate,
+    )
+
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) {
+      viewModel.viewState()
+    }.test {
+      var state = awaitItem()
+      while (state == null || !state.subtitlesAvailable || !state.subtitlesLoading) {
+        state = awaitItem()
+      }
+      assertEquals(expected = true, actual = state.subtitlesLoading)
+      assertEquals(expected = true, actual = state.subtitles.isEmpty())
+
+      gate.complete(cues)
+      var done = awaitItem()
+      while (done == null || done.subtitlesLoading) {
+        done = awaitItem()
+      }
+      assertEquals(expected = cues, actual = done.subtitles)
+      assertEquals(expected = false, actual = done.subtitlesLoading)
+    }
+  }
+
+  @Test
+  fun `subtitles are refetched when the current chapter changes`() = scope.runTest {
+    val onlineBookId = BookId(OnlineUri.buildBookUri(SOURCE, ONLINE_BOOK_ID))
+    val requests = mutableListOf<ChapterId>()
+    val settingsVersion = MutableStateFlow(0)
+    val onlineBook = book().update { it.copy(id = onlineBookId) }
+    val bookFlow = MutableStateFlow(onlineBook)
+    val viewModel = onlineViewModel(
+      onlineBookId = onlineBookId,
+      settingsVersion = settingsVersion,
+      subtitlesSupported = true,
+      subtitleRequests = requests,
+      subtitleGate = CompletableDeferred(emptyList()),
+      bookFlow = bookFlow,
+    )
+
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) {
+      viewModel.viewState()
+    }.test {
+      var state = awaitItem()
+      // wait for the first chapter's fetch to actually run (see transient
+      // frame note in the probe test above)
+      while (state == null || requests.isEmpty()) {
+        state = awaitItem()
+      }
+      assertEquals(expected = listOf(onlineBook.currentChapter.id), actual = requests)
+
+      val retargeted = bookFlow.value.update {
+        it.copy(currentChapter = onlineBook.chapters.first().id)
+      }
+      bookFlow.value = retargeted
+      settingsVersion.value = 1
+      var updated = awaitItem()
+      while (updated == null || !requests.contains(onlineBook.chapters.first().id)) {
+        updated = awaitItem()
+      }
+      assertEquals(expected = false, actual = updated.subtitlesLoading)
+      assertEquals(
+        expected = listOf(onlineBook.currentChapter.id, onlineBook.chapters.first().id),
+        actual = requests,
+      )
+    }
+  }
+
+  @Test
+  fun `unsupported subtitle sources never fetch cues`() = scope.runTest {
+    val onlineBookId = BookId(OnlineUri.buildBookUri(SOURCE, ONLINE_BOOK_ID))
+    val requests = mutableListOf<ChapterId>()
+    val viewModel = onlineViewModel(
+      onlineBookId = onlineBookId,
+      subtitleRequests = requests,
+    )
+
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) {
+      viewModel.viewState()
+    }.test {
+      var state = awaitItem()
+      while (state == null) {
+        state = awaitItem()
+      }
+      assertEquals(expected = false, actual = state.subtitlesAvailable)
+      assertEquals(expected = true, actual = state.subtitles.isEmpty())
+      assertEquals(expected = true, actual = requests.isEmpty())
+    }
+  }
+
   private fun onlineViewModel(
     onlineBookId: BookId,
     resolvingBooks: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet()),
@@ -656,6 +893,11 @@ class BookPlayViewModelTest {
     livePlaybackFlow: MutableStateFlow<LivePlaybackState?> = MutableStateFlow(null),
     settingsVersion: MutableStateFlow<Int> = MutableStateFlow(0),
     persistedSkipSilence: MutableStateFlow<Boolean> = MutableStateFlow(false),
+    subtitlesSupported: Boolean = false,
+    paged: Boolean = false,
+    subtitleRequests: MutableList<ChapterId> = mutableListOf(),
+    subtitleGate: CompletableDeferred<List<OnlineSubtitleCue>> = CompletableDeferred(emptyList()),
+    bookFlow: MutableStateFlow<Book>? = null,
   ): BookPlayViewModel {
     val onlineBook = book().update { it.copy(id = onlineBookId) }
     return BookPlayViewModel(
@@ -664,6 +906,7 @@ class BookPlayViewModelTest {
       player = mockk {
         every { pauseIfCurrentBookDifferentFrom(onlineBookId) } just Runs
         every { livePlaybackStateFlow(onlineBookId) } returns livePlaybackFlow
+        every { playbackModeFlow() } returns MutableStateFlow(PlaybackMode.Sequential)
       },
       sleepTimer = sleepTimer,
       playStateManager = mockk {
@@ -671,16 +914,25 @@ class BookPlayViewModelTest {
         every { playState } returns playStateFlow.value
         every { bufferingFlow } returns buffering
       },
-      onlinePlaybackCatalog = mockk {
+      sidecarReader = voice.core.data.TrackSidecarReader { _, _ -> voice.core.data.TrackSidecars() },
+    onlinePlaybackCatalog = mockk {
         every { isOnlineBookId(any()) } returns true
         every { playbackErrors } returns MutableSharedFlow()
         every { durationsVersion } returns MutableStateFlow(0)
         every { this@mockk.settingsVersion } returns settingsVersion
+        every { chapterWindowsVersion } returns MutableStateFlow(0)
         every { this@mockk.resolvingBooks } returns resolvingBooks
+        coEvery { subtitlesSupported(any()) } returns subtitlesSupported
+        coEvery { supportsChapterPaging(any()) } returns paged
+        coEvery { chapterCover(any(), any()) } returns null
+        coEvery { subtitles(any(), any()) } coAnswers {
+          subtitleRequests += secondArg<ChapterId>()
+          subtitleGate.await()
+        }
         // like the real catalog, every fetch reflects the value the store holds
         coEvery { book(onlineBookId) } answers {
-          val content = onlineBook.content.copy(skipSilence = persistedSkipSilence.value)
-          onlineBook.copy(content = content)
+          val current = bookFlow?.value ?: onlineBook
+          current.copy(content = current.content.copy(skipSilence = persistedSkipSilence.value))
         }
         coEvery { onlineCover(onlineBookId) } returns null
       },
@@ -718,15 +970,18 @@ class BookPlayViewModelTest {
       player = mockk {
         every { pauseIfCurrentBookDifferentFrom(book.id) } just Runs
         every { livePlaybackStateFlow(book.id) } returns livePlaybackFlow
+        every { playbackModeFlow() } returns MutableStateFlow(PlaybackMode.Sequential)
       },
       sleepTimer = sleepTimer,
       playStateManager = mockk {
         every { this@mockk.playStateFlow } returns playStateFlow
         every { playState } returns playStateFlow.value
       },
-      onlinePlaybackCatalog = mockk {
+      sidecarReader = voice.core.data.TrackSidecarReader { _, _ -> voice.core.data.TrackSidecars() },
+    onlinePlaybackCatalog = mockk {
         every { isOnlineBookId(any()) } returns false
         every { playbackErrors } returns MutableSharedFlow()
+        coEvery { supportsChapterPaging(any()) } returns false
       },
       currentBookStoreId = MemoryDataStore(null),
       navigator = mockk(),

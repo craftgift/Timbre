@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Timbre 接口包",
+  "type": "object",
+  "required": ["id", "name", "version", "sources"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$" },
+    "name": { "type": "string", "pattern": "\\S" },
+    "version": { "type": "string", "pattern": "\\S" },
+    "author": { "type": "string" },
+    "homepage": { "type": "string" },
+    "description": { "type": "string" },
+    "allowInsecure": { "type": "boolean", "default": false },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "script"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "全局唯一，与 registerSource 的 id 一致。" },
+          "name": { "type": "string", "pattern": "\\S" },
+          "script": { "type": "string", "pattern": "\\S", "description": "相对于包根目录的主脚本路径。" },
+          "description": { "type": "string", "maxLength": 200 },
+          "capabilities": {
+            "type": "array",
+            "default": ["search", "chapters", "audio"],
+            "items": { "enum": ["search", "chapters", "audio", "login", "subtitles", "chapterPaging"] }
+          },
+          "chapterPagingOptions": {
+            "description": "声明 chapterPaging 后生效。逐首加载时将 pageSize 设为 1，prefetchDistance 设为 0。",
+            "type": ["object", "null"],
+            "properties": {
+              "pageSize": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 },
+              "prefetchDistance": { "type": "integer", "minimum": 0, "maximum": 100, "default": 5 }
+            }
+          },
+          "recommenderConfig": { "type": "string", "description": "外置推荐配置路径。非空时使用该文件中的推荐位，忽略内联推荐位。" },
+          "recommenders": { "type": "array" }
+        },
+        "if": { "required": ["recommenderConfig"], "properties": { "recommenderConfig": { "pattern": "\\S" } } },
+        "then": {
+          "properties": { "recommenders": { "items": { "$ref": "recommender.schema.json#/definitions/ignoredSlot" } } }
+        },
+        "else": {
+          "properties": { "recommenders": { "items": { "$ref": "recommender.schema.json#/definitions/explicitSlot" } } }
+        }
+      }
+    }
+  }
+}

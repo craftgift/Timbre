@@ -275,6 +275,7 @@ class BackupRegressionTest {
       client = WebDavClient(),
       resolver = resolver,
       bookRepository = repository,
+      chapterRepo = chapterRepository,
       importState = object : BookImportState {
         override fun chapterTotals(): Map<BookId, Int> = emptyMap()
       },
@@ -282,6 +283,8 @@ class BackupRegressionTest {
       targetStore = target,
       contributors = emptySet(),
       originResolvers = emptySet(),
+      mountFilters = emptySet(),
+      preparers = emptySet(),
     )
     private val bookDirectory = File(runDirectory, "book-A").apply { check(mkdirs()) }
     val otherBookId = BookId(File(runDirectory, "book-Z").toUri())

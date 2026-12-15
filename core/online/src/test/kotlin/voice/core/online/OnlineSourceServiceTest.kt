@@ -2,7 +2,10 @@ package voice.core.online
 
 import androidx.datastore.core.DataStore
 import io.mockk.mockk
+import io.mockk.coEvery
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -357,6 +360,254 @@ class OnlineSourceServiceTest {
       service.refreshChapters("jdr:demo", "b1"),
     )
     assertTrue(backend.refreshed)
+  }
+
+  @Test
+  fun `paged source loads one batch at tail and bounds its window`() = runTest {
+    val backend = mockk<ExtensionOnlineSource>()
+    coEvery { backend.handles(any()) } returns true
+    coEvery { backend.supportsChapterPaging(any()) } returns true
+    coEvery { backend.chapterPagingOptions(any()) } returns OnlineChapterPagingOptions()
+    var calls = 0
+    var failNext = false
+    coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
+      if (failNext) {
+        failNext = false
+        error("temporary failure")
+      }
+      calls++
+      val page = thirdArg<Int>()
+      assertEquals(30, arg<Int>(3))
+      OnlineChapterPage((1..30).map { OnlineChapter("c${(page - 1) * 30 + it}", "Track", order = (page - 1) * 30 + it) }, "$page")
+    }
+    val paged = OnlineSourceService(
+      FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
+      chapterStore, coverStore, OkHttpClient(), mockk(), dispatcherProvider, setOf(backend),
+    )
+    var window = paged.chapters("jdr:demo", "b")
+    assertEquals(30, window.size)
+    assertEquals(window, paged.chapters("jdr:demo", "b"))
+    assertEquals(1, calls)
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "c1", window))
+    failNext = true
+    assertFailsWith<IllegalStateException> { paged.extendChapterWindow("jdr:demo", "b", "c30", window) }
+    window = assertNotNull(paged.extendChapterWindow("jdr:demo", "b", "c30", window))
+    assertEquals("c31", window[30].id)
+    repeat(5) {
+      val current = window.last().id
+      window = assertNotNull(paged.extendChapterWindow("jdr:demo", "b", current, window))
+      assertTrue(window.any { it.id == current })
+      assertTrue(window.size <= 120)
+      assertEquals(window.size, window.distinctBy { it.id }.size)
+    }
+    assertEquals(window, paged.refreshChapters("jdr:demo", "b"))
+    assertEquals(7, calls)
+  }
+
+  @Test
+  fun `concurrent window requests do not repeat a page and null cursor stops loading`() = runTest {
+    val backend = mockk<ExtensionOnlineSource>()
+    coEvery { backend.handles(any()) } returns true
+    coEvery { backend.supportsChapterPaging(any()) } returns true
+    coEvery { backend.chapterPagingOptions(any()) } returns OnlineChapterPagingOptions()
+    val requestedPages = mutableListOf<Int>()
+    coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
+      val page = thirdArg<Int>()
+      requestedPages += page
+      OnlineChapterPage((1..30).map { OnlineChapter("c${(page - 1) * 30 + it}", "Track") }, if (page == 1) "next" else null)
+    }
+    val paged = OnlineSourceService(
+      FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
+      chapterStore, coverStore, OkHttpClient(), mockk(), dispatcherProvider, setOf(backend),
+    )
+    val first = paged.chapters("jdr:demo", "b")
+    val results = List(2) { async { paged.extendChapterWindow("jdr:demo", "b", "c30", first) } }.awaitAll()
+    assertEquals(1, results.count { it != null })
+    assertEquals(listOf(1, 2), requestedPages)
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "c60"))
+    assertEquals(listOf(1, 2), requestedPages)
+  }
+
+  @Test
+  fun `cold finite paging skips historical first pages but streams append fresh recommendations`() = runTest {
+    val backend = mockk<ExtensionOnlineSource>()
+    coEvery { backend.handles(any()) } returns true
+    coEvery { backend.supportsChapterPaging(any()) } returns true
+    coEvery { backend.chapterPagingOptions(any()) } returns OnlineChapterPagingOptions()
+    val pages = mutableListOf<Int>()
+    var stream = false
+    coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
+      val page = thirdArg<Int>()
+      pages += page
+      OnlineChapterPage((1..30).map {
+        val order = (page - 1) * 30 + it
+        OnlineChapter("c$order", "Track", order = order)
+      }, "$page", isStream = stream)
+    }
+    val paged = OnlineSourceService(
+      FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
+      chapterStore, coverStore, OkHttpClient(), mockk(), dispatcherProvider, setOf(backend),
+    )
+    val known = (121..240).map { OnlineChapter("c$it", "Track", order = it) }
+    repeat(8) { assertNull(paged.extendChapterWindow("jdr:demo", "finite", "c240", known)) }
+    val next = assertNotNull(paged.extendChapterWindow("jdr:demo", "finite", "c240", known))
+    assertEquals((151..270).map { "c$it" }, next.map { it.id })
+    assertEquals((1..9).toList(), pages)
+    stream = true
+    val radio = assertNotNull(paged.extendChapterWindow("jdr:demo", "radio", "c240", known))
+    assertEquals("c1", radio[90].id)
+    assertEquals("c240", radio[89].id)
+  }
+
+  @Test
+  fun `blocked page neither stalls another book nor repopulates invalidated sessions`() = runTest {
+    val backend = mockk<ExtensionOnlineSource>()
+    coEvery { backend.handles(any()) } returns true
+    coEvery { backend.supportsChapterPaging(any()) } returns true
+    coEvery { backend.chapterPagingOptions(any()) } returns OnlineChapterPagingOptions()
+    val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+    coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
+      if (secondArg<String>() == "a" && thirdArg<Int>() == 2) {
+        started.complete(Unit)
+        release.await()
+      }
+      OnlineChapterPage(listOf(OnlineChapter("c${thirdArg<Int>()}", "Track", order = thirdArg())), "next")
+    }
+    val paged = OnlineSourceService(
+      FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
+      chapterStore, coverStore, OkHttpClient(), mockk(), dispatcherProvider, setOf(backend),
+    )
+    val first = paged.chapters("jdr:demo", "a")
+    val pending = async { paged.extendChapterWindow("jdr:demo", "a", "c1", first) }
+    started.await()
+    val other = async { paged.chapters("jdr:demo", "b") }
+    testScheduler.runCurrent()
+    paged.invalidateChapters("jdr:demo", "a")
+    release.complete(Unit)
+    assertTrue(other.isCompleted)
+    assertNull(pending.await())
+    assertEquals(first, paged.chapters("jdr:demo", "a"))
+  }
+
+  @Test
+  fun `empty first page is retryable and never caches a permanently empty window`() = runTest {
+    val backend = mockk<ExtensionOnlineSource>()
+    coEvery { backend.handles(any()) } returns true
+    coEvery { backend.supportsChapterPaging(any()) } returns true
+    coEvery { backend.chapterPagingOptions(any()) } returns OnlineChapterPagingOptions()
+    var attempts = 0
+    coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
+      attempts++
+      if (attempts == 1) OnlineChapterPage(emptyList(), "more")
+      else OnlineChapterPage(listOf(OnlineChapter("c1", "Track", order = 1)), "next")
+    }
+    val paged = OnlineSourceService(
+      FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
+      chapterStore, coverStore, OkHttpClient(), mockk(), dispatcherProvider, setOf(backend),
+    )
+    assertFailsWith<OnlineSourceException> { paged.chapters("jdr:demo", "b") }
+    assertEquals("c1", paged.chapters("jdr:demo", "b").single().id)
+    assertEquals("c1", paged.refreshChapters("jdr:demo", "b").single().id)
+    assertEquals(2, attempts)
+  }
+
+  @Test
+  fun `legacy backend uses default chapter paging options without opting in`() = runTest {
+    val backend = FakeExtensionBackend()
+    assertEquals(OnlineChapterPagingOptions(30, 5), backend.chapterPagingOptions("jdr:demo"))
+    assertEquals(false, backend.supportsChapterPaging("jdr:demo"))
+  }
+
+  @Test
+  fun `single song batches disable prefetch but forced next advances until cursor end`() = runTest {
+    val backend = mockk<ExtensionOnlineSource>()
+    coEvery { backend.handles(any()) } returns true
+    coEvery { backend.supportsChapterPaging(any()) } returns true
+    coEvery { backend.chapterPagingOptions(any()) } returns OnlineChapterPagingOptions(1, 0)
+    val requests = mutableListOf<Triple<Int, Int, String?>>()
+    coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
+      val page = thirdArg<Int>()
+      requests += Triple(page, arg<Int>(3), arg<String?>(4))
+      OnlineChapterPage(listOf(OnlineChapter("c$page", "Track", order = page)), if (page < 3) "cursor$page" else null)
+    }
+    val paged = OnlineSourceService(
+      FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
+      chapterStore, coverStore, OkHttpClient(), mockk(), dispatcherProvider, setOf(backend),
+    )
+    var window = paged.chapters("jdr:demo", "b")
+    assertEquals(listOf("c1"), window.map { it.id })
+    repeat(3) { assertNull(paged.extendChapterWindow("jdr:demo", "b", "c1", window)) }
+    assertEquals(listOf(Triple<Int, Int, String?>(1, 1, null)), requests)
+    window = assertNotNull(paged.extendChapterWindow("jdr:demo", "b", "c1", window, force = true))
+    assertEquals(listOf("c1", "c2"), window.map { it.id })
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "c1", window, force = true))
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "c2", window))
+    assertEquals(2, requests.size)
+    window = assertNotNull(paged.extendChapterWindow("jdr:demo", "b", "c2", window, force = true))
+    assertEquals(listOf("c1", "c2", "c3"), window.map { it.id })
+    repeat(3) { assertNull(paged.extendChapterWindow("jdr:demo", "b", "c3", window, force = true)) }
+    assertEquals(listOf(Triple(1, 1, null), Triple(2, 1, "cursor1"), Triple(3, 1, "cursor2")), requests)
+  }
+
+  @Test
+  fun `configured prefetch distance loads at boundary while force requires tail`() = runTest {
+    val backend = mockk<ExtensionOnlineSource>()
+    coEvery { backend.handles(any()) } returns true
+    coEvery { backend.supportsChapterPaging(any()) } returns true
+    coEvery { backend.chapterPagingOptions(any()) } returns OnlineChapterPagingOptions(4, 1)
+    val sizes = mutableListOf<Int>()
+    coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
+      val page = thirdArg<Int>()
+      val size = arg<Int>(3)
+      sizes += size
+      OnlineChapterPage((1..size).map { OnlineChapter("c${(page - 1) * size + it}", "Track", order = (page - 1) * size + it) }, "next")
+    }
+    val paged = OnlineSourceService(
+      FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
+      chapterStore, coverStore, OkHttpClient(), mockk(), dispatcherProvider, setOf(backend),
+    )
+    val window = paged.chapters("jdr:demo", "b")
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "missing", window, force = true))
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "c2", window))
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "c3", window, force = true))
+    assertEquals(listOf(4), sizes)
+    assertEquals(8, assertNotNull(paged.extendChapterWindow("jdr:demo", "b", "c3", window)).size)
+    assertEquals(listOf(4, 4), sizes)
+  }
+
+  @Test
+  fun `maximum batch and prefetch preserve every successor before advancing cursor`() = runTest {
+    val backend = mockk<ExtensionOnlineSource>()
+    coEvery { backend.handles(any()) } returns true
+    coEvery { backend.supportsChapterPaging(any()) } returns true
+    coEvery { backend.chapterPagingOptions(any()) } returns OnlineChapterPagingOptions(100, 100)
+    val requests = mutableListOf<Pair<Int, String?>>()
+    coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
+      val page = thirdArg<Int>()
+      assertEquals(100, arg<Int>(3))
+      requests += page to arg<String?>(4)
+      OnlineChapterPage((1..100).map {
+        val order = (page - 1) * 100 + it
+        OnlineChapter("c$order", "Track", order = order)
+      }, "cursor$page")
+    }
+    val paged = OnlineSourceService(
+      FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
+      chapterStore, coverStore, OkHttpClient(), mockk(), dispatcherProvider, setOf(backend),
+    )
+    val first = paged.chapters("jdr:demo", "b")
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "c1", first))
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "c80", first))
+    assertEquals(listOf<Pair<Int, String?>>(1 to null), requests)
+    val second = assertNotNull(paged.extendChapterWindow("jdr:demo", "b", "c81", first))
+    assertEquals((81..200).map { "c$it" }, second.map { it.id })
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "c101", second))
+    assertNull(paged.extendChapterWindow("jdr:demo", "b", "c180", second))
+    assertEquals(listOf(1 to null, 2 to "cursor1"), requests)
+    val third = assertNotNull(paged.extendChapterWindow("jdr:demo", "b", "c181", second))
+    assertEquals((181..300).map { "c$it" }, third.map { it.id })
+    assertEquals(listOf(1 to null, 2 to "cursor1", 3 to "cursor2"), requests)
   }
 
   private class FakeExtensionBackend : ExtensionOnlineSource {

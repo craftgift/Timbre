@@ -11,6 +11,58 @@ import androidx.compose.ui.unit.dp
 
 object VoiceIcons {
 
+  val FolderPlus: ImageVector = ImageVector.Builder(
+    name = "FolderPlus", defaultWidth = 24.dp, defaultHeight = 24.dp,
+    viewportWidth = 24f, viewportHeight = 24f,
+  ).apply {
+    path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineJoin = StrokeJoin.Round) {
+      moveTo(2f, 6f); quadTo(2f, 4f, 4f, 4f); horizontalLineTo(9f); lineTo(11f, 6f)
+      horizontalLineTo(20f); quadTo(22f, 6f, 22f, 8f); verticalLineTo(18f)
+      quadTo(22f, 20f, 20f, 20f); horizontalLineTo(4f); quadTo(2f, 20f, 2f, 18f); close()
+      moveTo(12f, 9f); verticalLineTo(17f)
+      moveTo(8f, 13f); horizontalLineTo(16f)
+    }
+  }.build()
+
+  val PlaybackSequential: ImageVector = ImageVector.Builder(
+    name = "PlaybackSequential", defaultWidth = 24.dp, defaultHeight = 24.dp,
+    viewportWidth = 24f, viewportHeight = 24f,
+  ).apply {
+    path(fill = SolidColor(Color.Black)) {
+      moveTo(3f, 5f); horizontalLineTo(15f); verticalLineTo(7f); horizontalLineTo(3f); close()
+      moveTo(3f, 11f); horizontalLineTo(15f); verticalLineTo(13f); horizontalLineTo(3f); close()
+      moveTo(3f, 17f); horizontalLineTo(11f); verticalLineTo(19f); horizontalLineTo(3f); close()
+      moveTo(17f, 14f); lineTo(22f, 18f); lineTo(17f, 22f); close()
+    }
+  }.build()
+
+  val PlaybackShuffle: ImageVector = ImageVector.Builder(
+    name = "PlaybackShuffle", defaultWidth = 24.dp, defaultHeight = 24.dp,
+    viewportWidth = 24f, viewportHeight = 24f,
+  ).apply {
+    path(fill = SolidColor(Color.Black)) {
+      moveTo(3f, 4f); lineTo(9f, 10f); lineTo(7.6f, 11.4f); lineTo(1.6f, 5.4f); close()
+      moveTo(17f, 3f); horizontalLineTo(22f); verticalLineTo(8f); lineTo(20.2f, 6.2f)
+      lineTo(3f, 23.4f); lineTo(1.6f, 22f); lineTo(18.8f, 4.8f); close()
+      moveTo(13f, 14f); lineTo(14.4f, 12.6f); lineTo(20.2f, 18.4f)
+      lineTo(22f, 16.6f); verticalLineTo(21.6f); horizontalLineTo(17f); lineTo(18.8f, 19.8f); close()
+    }
+  }.build()
+
+  val PlaybackRepeatAll: ImageVector = ImageVector.Builder(
+    name = "PlaybackRepeatAll", defaultWidth = 24.dp, defaultHeight = 24.dp,
+    viewportWidth = 24f, viewportHeight = 24f,
+  ).apply {
+    path(fill = SolidColor(Color.Black)) {
+      moveTo(7f, 3f); horizontalLineTo(18f); verticalLineTo(1f); lineTo(22f, 5f)
+      lineTo(18f, 9f); verticalLineTo(7f); horizontalLineTo(7f); verticalLineTo(12f)
+      horizontalLineTo(5f); verticalLineTo(5f); lineTo(7f, 3f); close()
+      moveTo(17f, 21f); horizontalLineTo(6f); verticalLineTo(23f); lineTo(2f, 19f)
+      lineTo(6f, 15f); verticalLineTo(17f); horizontalLineTo(17f); verticalLineTo(12f)
+      horizontalLineTo(19f); verticalLineTo(19f); lineTo(17f, 21f); close()
+    }
+  }.build()
+
   /*
    * Source: https://fonts.gstatic.com/render/v1/Material+Symbols+Outlined/24dp/add.kt?var=opsz,wght,FILL,GRAD,ROND@24,400,0,0,50
    * Generated: 2026-06-20T11:13:08Z

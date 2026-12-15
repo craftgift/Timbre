@@ -1,0 +1,13 @@
+{
+  "script": "qqmusic_rec.js",
+  "recommenders": [
+    {
+      "id": "radios",
+      "name": "精选电台",
+      "entry": "__rec_qq_radios",
+      "description": "猜你喜欢、随心听、抖音神曲、深度催眠、情感治愈站、KTV必点歌、经典、网络流行",
+      "pageSize": 8,
+      "cacheMinutes": 30
+    }
+  ]
+}

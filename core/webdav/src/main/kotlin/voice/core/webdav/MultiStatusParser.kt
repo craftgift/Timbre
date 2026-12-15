@@ -36,6 +36,7 @@ internal object MultiStatusParser {
     baseUrl: String,
     rootUrl: String,
     skipSelf: Boolean = true,
+    allowUnnamedRoot: Boolean = false,
   ): List<WebDavResource> {
     val parser = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }.newPullParser()
     parser.setInput(reader)
@@ -46,7 +47,7 @@ internal object MultiStatusParser {
     var event = parser.eventType
     while (event != XmlPullParser.END_DOCUMENT) {
       if (event == XmlPullParser.START_TAG && parser.name == "response" && parser.namespace == DAV_NAMESPACE) {
-        readResponse(parser, baseUrl, rootUrl, skipSelf)?.let(resources::add)
+        readResponse(parser, baseUrl, rootUrl, skipSelf, allowUnnamedRoot)?.let(resources::add)
       }
       event = parser.next()
     }
@@ -58,6 +59,7 @@ internal object MultiStatusParser {
     baseUrl: String,
     rootUrl: String,
     skipSelf: Boolean,
+    allowUnnamedRoot: Boolean,
   ): WebDavResource? {
     val depth = parser.depth
     var href: String? = null
@@ -93,6 +95,7 @@ internal object MultiStatusParser {
       entityTag = verified.mapNotNull { it.properties.entityTag }.lastOrNull(),
       isRegularFile = regularFile,
       skipSelf = skipSelf,
+      allowUnnamedRoot = allowUnnamedRoot,
     )
   }
 
@@ -167,12 +170,15 @@ internal object MultiStatusParser {
     entityTag: String?,
     isRegularFile: Boolean,
     skipSelf: Boolean,
+    allowUnnamedRoot: Boolean,
   ): WebDavResource? {
     val url = hrefToUrl(href, baseUrl, rootUrl) ?: return null
     // Status validation precedes skipping self: an inaccessible root is not an empty directory.
     if (skipSelf && url == baseUrl.trimEnd('/') + "/") return null
     val name = properties.displayName?.takeIf { it.isNotBlank() }
-      ?: decode(href).trimEnd('/').substringAfterLast('/').ifEmpty { return null }
+      ?: decode(href).trimEnd('/').substringAfterLast('/').ifEmpty {
+        if (allowUnnamedRoot && url == "$rootUrl/") "/" else return null
+      }
     val isDirectory = properties.resourceType == ResourceType.Collection || href.endsWith("/")
     return WebDavResource(
       url = url,

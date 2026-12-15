@@ -43,15 +43,20 @@ internal fun MediaController.livePlaybackStateSnapshot(bookId: BookId? = null): 
 }
 
 fun Book.overlay(livePlaybackState: LivePlaybackState): Book {
-  return if (livePlaybackState.bookId == id) {
-    update {
-      it.copy(
-        currentChapter = livePlaybackState.chapterId,
-        positionInChapter = livePlaybackState.positionMs,
-        playbackSpeed = livePlaybackState.playbackSpeed,
-      )
-    }
-  } else {
-    this
+  if (livePlaybackState.bookId != id) return this
+  val chapters = content.chapters
+  // A chapter refresh can replace the list while the player still reports the
+  // chapter it is playing (radio sources hand out a brand new list). Copying it
+  // in blindly violates BookContent's invariant and crashes the screen, so only
+  // apply the live chapter while it still exists.
+  val chapter = livePlaybackState.chapterId.takeIf { it in chapters } ?: content.currentChapter
+  val positionInChapter =
+    if (chapter == livePlaybackState.chapterId) livePlaybackState.positionMs else content.positionInChapter
+  return update {
+    it.copy(
+      currentChapter = chapter,
+      positionInChapter = positionInChapter,
+      playbackSpeed = livePlaybackState.playbackSpeed,
+    )
   }
 }
