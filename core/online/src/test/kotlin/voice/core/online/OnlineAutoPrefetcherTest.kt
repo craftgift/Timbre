@@ -191,7 +191,7 @@ class OnlineAutoPrefetcherTest {
   }
 
   @Test
-  fun `the budget drops the oldest prefetched chapter`() = runTest {
+  fun `the budget drops the oldest half of the prefetched chapters`() = runTest {
     val first = OnlineChapterRef("A", "b1", "old")
     val second = OnlineChapterRef("A", "b1", "mid")
     val keep = OnlineChapterRef("A", "b1", "new")
@@ -204,7 +204,8 @@ class OnlineAutoPrefetcherTest {
 
     assertFalse(fileCache.isCached(first))
     assertNull(fileCache.autoIndex.entryFor(first))
-    assertTrue(fileCache.isCached(second))
+    assertFalse(fileCache.isCached(second))
+    assertNull(fileCache.autoIndex.entryFor(second))
     assertTrue(fileCache.isCached(keep))
   }
 

@@ -235,13 +235,13 @@
     <string name="settings.playback.online_preload.max_cache.usage">已用 %1$s / %2$s</string>
     <string name="settings.playback.online_preload.max_cache.usage_unlimited">已用 %1$s · 不限</string>
     <string name="settings.playback.online_preload.cache_limit.title">限制预缓存占用</string>
-    <string name="settings.playback.online_preload.cache_limit.summary">开启后超出上限会自动清理最早的预缓存；关闭后不设上限，预缓存会一直保留，可能占满存储。</string>
+    <string name="settings.playback.online_preload.cache_limit.summary">开启后超出上限会自动清理最早的一半预缓存；关闭后不设上限，预缓存会一直保留，可能占满存储。</string>
     <string name="settings.playback.online_preload.wifi.title">仅 Wi-Fi 自动缓存</string>
     <string name="settings.playback.online_preload.wifi.summary">移动数据下不自动下载，正常播放不受影响。</string>
     <string name="settings.playback.online_preload.dialog.trigger">本章播放到该比例后才开始预缓存，并且只在最后十分钟内进行，避免离你真正听到还很早就先把流量花掉。</string>
     <string name="settings.playback.online_preload.dialog.count">当前章之后最多缓存多少章到本机。每章是一整份音频，这也是一项流量与存储的决定。</string>
     <string name="settings.playback.online_preload.dialog.interval">同一次预缓存中，两章之间的等待时间，让限流的源有喘息空间。</string>
-    <string name="settings.playback.online_preload.dialog.max_cache">自动预缓存的章节最多占用多少空间。新的章节放不下时，先删除最早预缓存的章节；你手动缓存的章节永远不会被自动删除。</string>
+    <string name="settings.playback.online_preload.dialog.max_cache">自动预缓存的章节最多占用多少空间（50~1000 MB）。超出上限时会自动清理最早的一半预缓存；你手动缓存的章节永远不会被自动删除。</string>
     <string name="settings.playback.bt_skip_chapter.summary">开启后，蓝牙与锁屏的上一集/下一集按钮切换到上/下一章；关闭则为快退/快进</string>
     <string name="settings.playback.notification_chapter.summary">开启后，通知栏显示上一集/下一集按钮；关闭则保持快退/快进</string>
     <string name="shortcut.play_current.short_label">播放当前有声书</string>

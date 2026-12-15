@@ -26,16 +26,26 @@ class AutoCacheBudgetTest {
   }
 
   @Test
-  fun `drops the oldest chapters until the rest fits`() {
+  fun `drops the oldest half once the budget is exceeded`() {
     val entries = listOf(
       entry("c1", 400L, 1L),
       entry("c2", 400L, 2L),
       entry("c3", 400L, 3L),
     )
 
-    val victims = AutoCacheBudget.evictions(entries, budgetBytes = 500L, keep = null)
+    val victims = AutoCacheBudget.evictions(entries, budgetBytes = 1_100L, keep = null)
 
     assertEquals(listOf("c1", "c2"), victims.map { it.chapterId })
+  }
+
+  @Test
+  fun `drops more than half when half would still exceed the budget`() {
+    val entries = (1..5).map { index -> entry("c$index", 400L, index.toLong()) }
+
+    val victims = AutoCacheBudget.evictions(entries, budgetBytes = 500L, keep = null)
+
+    assertEquals(listOf("c1", "c2", "c3", "c4"), victims.map { it.chapterId })
+    assertEquals(400L, 2_000L - victims.sumOf { it.bytes })
   }
 
   @Test

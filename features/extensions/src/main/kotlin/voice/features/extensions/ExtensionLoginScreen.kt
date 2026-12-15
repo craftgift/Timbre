@@ -10,8 +10,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -54,37 +57,6 @@ fun ExtensionLoginScreen(
   var pageFailed by remember(state.url) { mutableStateOf(false) }
 
   Column(modifier.fillMaxSize()) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      TextButton(onClick = viewModel::back) { Text("返回") }
-      Text(
-        text = state.loginUrl.orEmpty().substringAfter("://").substringBefore('/'),
-        style = MaterialTheme.typography.titleSmall,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f),
-      )
-      if (state.canSwitchVersion) {
-        TextButton(
-          onClick = { viewModel.switchVersion() },
-          enabled = !state.busy,
-        ) {
-          Text(if (state.usingAlt) "手机版" else "电脑版")
-        }
-      }
-      TextButton(
-        onClick = {
-          val url = state.url ?: return@TextButton
-          viewModel.finish(readWebViewSession(url))
-        },
-        enabled = state.url != null && !state.busy,
-      ) {
-        Text(if (state.busy) "校验中…" else "完成登录")
-      }
-    }
     if (state.showProgress(loading)) {
       LinearProgressIndicator(Modifier.fillMaxWidth())
     }
@@ -190,6 +162,43 @@ fun ExtensionLoginScreen(
             view.destroy()
           },
         )
+      }
+    } else {
+      Spacer(Modifier.weight(1f))
+    }
+    Row(
+      modifier =
+        Modifier.fillMaxWidth()
+          .navigationBarsPadding()
+          .imePadding()
+          .padding(horizontal = 8.dp, vertical = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      TextButton(onClick = viewModel::back) { Text("返回") }
+      Text(
+        text = state.loginUrl.orEmpty().substringAfter("://").substringBefore('/'),
+        style = MaterialTheme.typography.titleSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      if (state.canSwitchVersion) {
+        TextButton(
+          onClick = { viewModel.switchVersion() },
+          enabled = !state.busy,
+        ) {
+          Text(if (state.usingAlt) "手机版" else "电脑版")
+        }
+      }
+      TextButton(
+        onClick = {
+          val url = state.url ?: return@TextButton
+          viewModel.finish(readWebViewSession(url))
+        },
+        enabled = state.url != null && !state.busy,
+      ) {
+        Text(if (state.busy) "校验中…" else "完成登录")
       }
     }
   }

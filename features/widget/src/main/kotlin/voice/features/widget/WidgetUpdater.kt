@@ -193,11 +193,12 @@ class WidgetUpdater(
     val playPausePI = WidgetButtonReceiver.pendingIntent(context, WidgetButtonReceiver.Action.PlayPause)
     remoteViews.setOnClickPendingIntent(R.id.playPause, playPausePI)
 
-    val fastForwardPI = WidgetButtonReceiver.pendingIntent(context, WidgetButtonReceiver.Action.FastForward)
-    remoteViews.setOnClickPendingIntent(R.id.fastForward, fastForwardPI)
+    val nextChapterPI = WidgetButtonReceiver.pendingIntent(context, WidgetButtonReceiver.Action.NextChapter)
+    remoteViews.setOnClickPendingIntent(R.id.fastForward, nextChapterPI)
 
-    val rewindPI = WidgetButtonReceiver.pendingIntent(context, WidgetButtonReceiver.Action.Rewind)
-    remoteViews.setOnClickPendingIntent(R.id.rewind, rewindPI)
+    val previousChapterPI =
+      WidgetButtonReceiver.pendingIntent(context, WidgetButtonReceiver.Action.PreviousChapter)
+    remoteViews.setOnClickPendingIntent(R.id.rewind, previousChapterPI)
 
     val playIcon = if (playStateManager.playState == PlayStateManager.PlayState.Playing) {
       R.drawable.widget_pause

@@ -40,12 +40,12 @@ class WidgetButtonReceiver : BroadcastReceiver() {
           player.awaitConnect()
           when (action) {
             Action.PlayPause -> player.playPause()
-            Action.FastForward -> {
-              player.fastForward()
+            Action.NextChapter -> {
+              player.next()
               player.play()
             }
-            Action.Rewind -> {
-              player.rewind()
+            Action.PreviousChapter -> {
+              player.previous()
               player.play()
             }
           }
@@ -77,22 +77,28 @@ class WidgetButtonReceiver : BroadcastReceiver() {
         context,
         action.ordinal,
         intent,
-        PendingIntent.FLAG_IMMUTABLE,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
       )
     }
   }
 
   enum class Action {
     PlayPause,
-    FastForward,
-    Rewind,
+    NextChapter,
+    PreviousChapter,
     ;
 
     companion object {
       fun parse(intent: Intent?): Action? {
         return when (intent?.action) {
           WIDGET_ACTION -> {
-            entries.find { it.name == intent.getStringExtra(ACTION_KEY) }
+            when (val name = intent.getStringExtra(ACTION_KEY)) {
+              // Widgets already placed before the next/previous switch keep
+              // their old PendingIntent extras until the launcher refreshes.
+              "FastForward" -> NextChapter
+              "Rewind" -> PreviousChapter
+              else -> entries.find { it.name == name }
+            }
           }
           else -> null
         }

@@ -63,7 +63,7 @@
       android:layout_height="26dp"
       android:layout_marginStart="6dp"
       android:background="@android:color/transparent"
-      android:contentDescription="@string/playback.action.rewind"
+      android:contentDescription="@string/playback.action.previous_chapter"
       android:padding="4dp"
       android:src="@drawable/widget_rewind" />
 
@@ -82,7 +82,7 @@
       android:layout_width="26dp"
       android:layout_height="26dp"
       android:background="@android:color/transparent"
-      android:contentDescription="@string/playback.action.fast_forward"
+      android:contentDescription="@string/playback.action.next_chapter"
       android:padding="4dp"
       android:src="@drawable/widget_fast_forward" />
   </LinearLayout>

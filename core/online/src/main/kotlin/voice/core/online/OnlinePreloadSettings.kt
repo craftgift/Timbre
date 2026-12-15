@@ -17,7 +17,7 @@ import kotlinx.serialization.Serializable
  *   so a rate limited source gets room to breathe.
  * - [wifiOnly]: never spend mobile data on automatic caching.
  * - [maxCacheMb]: how much space the automatically cached chapters may take;
- *   the oldest are dropped when the next one would not fit.
+ *   once the cache exceeds it, the oldest half is dropped.
  * - [cacheLimitEnabled]: off means the prefetch never deletes anything, so it
  *   is unbounded and can fill the storage.
  *
@@ -30,7 +30,7 @@ public data class OnlinePreloadSettings(
   val triggerPercent: Int = DEFAULT_TRIGGER_PERCENT,
   val chapterCount: Int = 1,
   val intervalSeconds: Int = 120,
-  val wifiOnly: Boolean = true,
+  val wifiOnly: Boolean = false,
   val maxCacheMb: Int = DEFAULT_MAX_CACHE_MB,
   val cacheLimitEnabled: Boolean = true,
 ) {
@@ -48,10 +48,10 @@ public data class OnlinePreloadSettings(
     public const val MIN_INTERVAL_SECONDS: Int = 1
     public const val MAX_INTERVAL_SECONDS: Int = 600
 
-    public const val MIN_MAX_CACHE_MB: Int = 200
-    public const val MAX_MAX_CACHE_MB: Int = 2_000
-    public const val MAX_CACHE_STEP_MB: Int = 100
-    public const val DEFAULT_MAX_CACHE_MB: Int = 500
+    public const val MIN_MAX_CACHE_MB: Int = 50
+    public const val MAX_MAX_CACHE_MB: Int = 1_000
+    public const val MAX_CACHE_STEP_MB: Int = 50
+    public const val DEFAULT_MAX_CACHE_MB: Int = 50
 
     public fun coerce(settings: OnlinePreloadSettings): OnlinePreloadSettings = settings.copy(
       triggerPercent = snap(

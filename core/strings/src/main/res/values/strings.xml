@@ -397,13 +397,13 @@
     <string name="settings.playback.online_preload.max_cache.usage">Used %1$s / %2$s</string>
     <string name="settings.playback.online_preload.max_cache.usage_unlimited">Used %1$s · no limit</string>
     <string name="settings.playback.online_preload.cache_limit.title">Limit prefetch storage</string>
-    <string name="settings.playback.online_preload.cache_limit.summary">On: the oldest prefetched chapters are deleted once the limit is reached. Off: nothing is deleted, so the prefetch can fill the storage.</string>
+    <string name="settings.playback.online_preload.cache_limit.summary">On: once the limit is exceeded, the oldest half of the prefetched chapters is deleted. Off: nothing is deleted, so the prefetch can fill the storage.</string>
     <string name="settings.playback.online_preload.wifi.title">Wi-Fi only</string>
     <string name="settings.playback.online_preload.wifi.summary">Never downloads on mobile data; playback itself is unaffected.</string>
     <string name="settings.playback.online_preload.dialog.trigger">Prefetching starts once the chapter played this much of itself, and only within the last ten minutes of the chapter, so a download is not spent long before you reach it.</string>
     <string name="settings.playback.online_preload.dialog.count">How many chapters after the current one may be stored on the device. Each chapter is a whole audio file, so this is also a data and storage decision.</string>
     <string name="settings.playback.online_preload.dialog.interval">Pause between two prefetched chapters of the same chain, so a rate limited source gets room to breathe.</string>
-    <string name="settings.playback.online_preload.dialog.max_cache">How much space automatically prefetched chapters may take. When a new chapter would not fit, the oldest prefetched chapters are deleted first; chapters you cached yourself are never touched.</string>
+    <string name="settings.playback.online_preload.dialog.max_cache">How much space automatically prefetched chapters may take (50–1000 MB). Once the limit is exceeded, the oldest half of the prefetched chapters is deleted; chapters you cached yourself are never touched.</string>
     <string name="settings.playback.bt_skip_chapter.summary">When on, the previous/next buttons on bluetooth and the lock screen jump to the previous/next chapter. When off, they seek back/forward.</string>
     <string name="settings.playback.notification_chapter.summary">When on, the media notification shows previous/next chapter buttons. When off, it keeps the rewind/fast-forward buttons.</string>
     <!-- Settings row description for opening the donation/support screen. -->

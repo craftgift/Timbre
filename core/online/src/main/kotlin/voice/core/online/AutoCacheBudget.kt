@@ -8,24 +8,30 @@ package voice.core.online
 internal object AutoCacheBudget {
 
   /**
-   * The entries to drop, oldest first. The chapter in [keep] is never dropped:
-   * it was just stored, and dropping it would throw the transfer away. When
-   * [keep] alone is larger than the budget the caller has to drop it itself -
-   * this function cannot, so it returns the others only.
+   * The entries to drop, oldest first, once the cache exceeds [budgetBytes].
+   * Half of the cached bytes are freed in one pass so the next downloads do
+   * not trigger another eviction right away, and the eviction still continues
+   * until the cache fits [budgetBytes] even when it was far over the limit
+   * (for example after the user lowered the limit). The chapter in [keep] is
+   * never dropped: it was just stored, and dropping it would throw the
+   * transfer away. When [keep] alone is larger than the budget the caller has
+   * to drop it itself - this function cannot, so it returns the others only.
    */
   fun evictions(
     entries: List<OnlineAutoCacheIndex.Entry>,
     budgetBytes: Long,
     keep: OnlineChapterRef?,
   ): List<OnlineAutoCacheIndex.Entry> {
-    var total = entries.sumOf { it.bytes }
+    val total = entries.sumOf { it.bytes }
     if (total <= budgetBytes) return emptyList()
+    val targetBytes = minOf(total / 2, budgetBytes)
+    var remaining = total
     val victims = ArrayList<OnlineAutoCacheIndex.Entry>()
     for (entry in entries.sortedBy { it.cachedAtMs }) {
-      if (total <= budgetBytes) break
+      if (remaining <= targetBytes) break
       if (keep != null && entry.matches(keep)) continue
       victims.add(entry)
-      total -= entry.bytes
+      remaining -= entry.bytes
     }
     return victims
   }
