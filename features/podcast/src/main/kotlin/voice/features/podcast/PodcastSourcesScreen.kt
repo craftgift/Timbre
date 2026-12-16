@@ -288,9 +288,15 @@ internal fun PodcastSourcesScreen() {
       importing = state.importingUrl,
       folderName = state.folderOptions.firstOrNull { it.id == state.importFolderId }?.name
         ?: stringResource(StringsR.string.podcast_folder_uncategorised),
+      pickingFolder = state.importFolderSheetOpen,
+      folders = state.folderOptions,
+      selectedFolderId = state.importFolderId,
+      countFor = { folder -> state.feeds.inPodcastFolder(state.folders, folder.id).size },
       onUrlChange = viewModel::onImportUrlInputChange,
       onDismiss = viewModel::dismissImportUrlDialog,
-      onPickFolder = viewModel::openImportFolderSheet,
+      onOpenFolderPicker = viewModel::openImportFolderSheet,
+      onDismissFolderPicker = viewModel::dismissImportFolderSheet,
+      onPickFolder = viewModel::pickImportFolder,
       onConfirm = viewModel::confirmImportUrl,
     )
   }
@@ -419,17 +425,6 @@ internal fun PodcastSourcesScreen() {
       countFor = { folder -> state.feeds.inPodcastFolder(state.folders, folder.id).size },
       onDismiss = viewModel::dismissFolderPicker,
       onPick = viewModel::confirmMoveFeed,
-    )
-  }
-
-  if (state.importFolderSheetOpen) {
-    PodcastFolderSheet(
-      title = stringResource(StringsR.string.podcast_folder_import_target),
-      folders = state.folderOptions,
-      selectedId = state.importFolderId,
-      countFor = { folder -> state.feeds.inPodcastFolder(state.folders, folder.id).size },
-      onDismiss = viewModel::dismissImportFolderSheet,
-      onPick = viewModel::pickImportFolder,
     )
   }
 }

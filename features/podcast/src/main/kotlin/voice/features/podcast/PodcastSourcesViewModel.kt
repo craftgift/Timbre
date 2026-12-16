@@ -82,6 +82,7 @@ class PodcastSourcesViewModel(
       it.copy(
         importUrlError = null,
         importUrlDialogOpen = true,
+        importFolderSheetOpen = false,
       )
     }
   }
@@ -93,6 +94,7 @@ class PodcastSourcesViewModel(
       } else {
         state.copy(
           importUrlDialogOpen = false,
+          importFolderSheetOpen = false,
           importUrlError = null,
         )
       }
@@ -134,6 +136,7 @@ class PodcastSourcesViewModel(
         uiState.update {
           it.copy(
             importUrlDialogOpen = false,
+            importFolderSheetOpen = false,
             importUrlInput = "",
             snackbarMessage = message,
           )
@@ -465,22 +468,28 @@ class PodcastSourcesViewModel(
   }
 
   fun openImportFolderSheet() {
-    // The import sheet is hidden while the folder sheet is up: two stacked
-    // sheets made the second one cover the field the choice belongs to.
-    uiState.update { it.copy(importFolderSheetOpen = true, importUrlDialogOpen = false) }
+    // The folder list replaces the form inside the same import sheet, so the
+    // sheet stays composed and keeps its position instead of closing and
+    // reopening on every pick.
+    uiState.update { state ->
+      if (!state.importUrlDialogOpen || state.importingUrl) {
+        state
+      } else {
+        state.copy(importFolderSheetOpen = true)
+      }
+    }
   }
 
   fun dismissImportFolderSheet() {
-    uiState.update { it.copy(importFolderSheetOpen = false, importUrlDialogOpen = true) }
+    uiState.update { it.copy(importFolderSheetOpen = false) }
   }
 
-  /** Picks the target folder from the sheet and returns to the import sheet. */
+  /** Picks the target folder from the list and returns to the import form. */
   fun pickImportFolder(folderId: String?) {
     uiState.update {
       it.copy(
         importFolderId = folderId,
         importFolderSheetOpen = false,
-        importUrlDialogOpen = true,
       )
     }
   }

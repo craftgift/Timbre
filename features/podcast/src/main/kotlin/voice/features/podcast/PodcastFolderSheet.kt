@@ -267,6 +267,10 @@ internal fun PodcastFolderField(
  * The import dialog as a sheet: a url field, the target folder row and one
  * primary action. An alert dialog forced the buttons into a bottom row and the
  * folder choice into a menu, which read as a form rather than a flow.
+ *
+ * Picking a folder swaps the sheet content to [PodcastFolderList] in place,
+ * so the sheet itself stays open: closing the import sheet and opening a second
+ * folder sheet for every pick made the dialog flash and lose its animation.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -275,59 +279,92 @@ internal fun PodcastImportUrlSheet(
   error: String?,
   importing: Boolean,
   folderName: String,
+  pickingFolder: Boolean,
+  folders: List<PodcastFolder>,
+  selectedFolderId: String?,
+  countFor: (PodcastFolder) -> Int,
   onUrlChange: (String) -> Unit,
   onDismiss: () -> Unit,
-  onPickFolder: () -> Unit,
+  onOpenFolderPicker: () -> Unit,
+  onDismissFolderPicker: () -> Unit,
+  onPickFolder: (String?) -> Unit,
   onConfirm: () -> Unit,
 ) {
   val sheetState = rememberBottomSheetState(initialValue = Hidden, enabledValues = setOf(Hidden, Expanded))
   ModalBottomSheet(
-    onDismissRequest = onDismiss,
+    onDismissRequest = if (pickingFolder) onDismissFolderPicker else onDismiss,
     sheetState = sheetState,
   ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .navigationBarsPadding()
-        .padding(horizontal = 20.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Text(
-        text = stringResource(StringsR.string.podcast_import_url),
-        style = MaterialTheme.typography.titleLarge,
-      )
-      androidx.compose.material3.OutlinedTextField(
-        value = url,
-        onValueChange = onUrlChange,
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        enabled = !importing,
-        label = { Text(stringResource(StringsR.string.podcast_import_url_hint)) },
-        isError = error != null,
-        supportingText = error?.let { message -> { Text(message) } },
-      )
-      PodcastFolderField(
-        label = stringResource(StringsR.string.podcast_folder_import_target),
-        folderName = folderName,
-        enabled = !importing,
-        onClick = onPickFolder,
-      )
-      if (importing) {
-        androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-      }
-      Button(
-        modifier = Modifier.fillMaxWidth(),
-        enabled = url.isNotBlank() && !importing,
-        onClick = onConfirm,
+    if (pickingFolder) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .navigationBarsPadding()
+          .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Text(stringResource(StringsR.string.podcast_import_action))
+        Text(
+          text = stringResource(StringsR.string.podcast_folder_import_target),
+          style = MaterialTheme.typography.titleLarge,
+        )
+        PodcastFolderList(
+          folders = folders,
+          selectedId = selectedFolderId,
+          countFor = countFor,
+          onPick = onPickFolder,
+        )
+        TextButton(
+          modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+          onClick = onDismissFolderPicker,
+        ) {
+          Text(stringResource(StringsR.string.common_action_cancel))
+        }
       }
-      TextButton(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        enabled = !importing,
-        onClick = onDismiss,
+    } else {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .navigationBarsPadding()
+          .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        Text(stringResource(StringsR.string.common_action_cancel))
+        Text(
+          text = stringResource(StringsR.string.podcast_import_url),
+          style = MaterialTheme.typography.titleLarge,
+        )
+        androidx.compose.material3.OutlinedTextField(
+          value = url,
+          onValueChange = onUrlChange,
+          modifier = Modifier.fillMaxWidth(),
+          singleLine = true,
+          enabled = !importing,
+          label = { Text(stringResource(StringsR.string.podcast_import_url_hint)) },
+          isError = error != null,
+          supportingText = error?.let { message -> { Text(message) } },
+        )
+        PodcastFolderField(
+          label = stringResource(StringsR.string.podcast_folder_import_target),
+          folderName = folderName,
+          enabled = !importing,
+          onClick = onOpenFolderPicker,
+        )
+        if (importing) {
+          androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        Button(
+          modifier = Modifier.fillMaxWidth(),
+          enabled = url.isNotBlank() && !importing,
+          onClick = onConfirm,
+        ) {
+          Text(stringResource(StringsR.string.podcast_import_action))
+        }
+        TextButton(
+          modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+          enabled = !importing,
+          onClick = onDismiss,
+        ) {
+          Text(stringResource(StringsR.string.common_action_cancel))
+        }
       }
     }
   }

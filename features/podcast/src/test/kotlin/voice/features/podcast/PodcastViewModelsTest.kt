@@ -260,6 +260,48 @@ class PodcastViewModelsTest {
   }
 
   @Test
+  fun importFolderPickerKeepsTheImportSheetOpen() = testScope.runTest {
+    val viewModel = newViewModel()
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) {
+      viewModel.viewState()
+    }.test {
+      awaitItem()
+
+      viewModel.openFolderEditor(null)
+      val _ = awaitMatching { it.folderEditor != null }
+      viewModel.onFolderNameChange("财经")
+      viewModel.confirmFolderEditor()
+      val created = awaitMatching { it.folders.folders.any { folder -> folder.name == "财经" } }
+      val folder = created.folders.folders.single { it.name == "财经" }
+
+      viewModel.openImportUrlDialog()
+      val opened = awaitMatching { it.importUrlDialogOpen }
+      assertFalse(opened.importFolderSheetOpen)
+
+      // The folder list swaps pages inside the open sheet; the sheet itself never closes.
+      viewModel.openImportFolderSheet()
+      val picking = awaitMatching { it.importFolderSheetOpen }
+      assertTrue(picking.importUrlDialogOpen)
+
+      viewModel.pickImportFolder(folder.id)
+      val picked = awaitMatching { !it.importFolderSheetOpen && it.importFolderId == folder.id }
+      assertTrue(picked.importUrlDialogOpen)
+
+      viewModel.openImportFolderSheet()
+      val _ = awaitMatching { it.importFolderSheetOpen }
+      viewModel.dismissImportFolderSheet()
+      val back = awaitMatching { !it.importFolderSheetOpen }
+      assertTrue(back.importUrlDialogOpen)
+
+      viewModel.dismissImportUrlDialog()
+      val closed = awaitMatching { !it.importUrlDialogOpen }
+      assertFalse(closed.importFolderSheetOpen)
+
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
   fun anInvalidFolderNameIsRejectedWithoutWriting() = testScope.runTest {
     val viewModel = newViewModel()
     backgroundScope.launchMolecule(RecompositionMode.Immediate) {
