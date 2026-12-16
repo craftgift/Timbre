@@ -368,9 +368,12 @@ class VoicePlayer(
     it.bookId to it.playlistIdentity()
   }
 
-  fun forceSeekToNext() = seekNextChapter(endCurrentIfMissing = true)
+  fun forceSeekToNext() = seekNextChapter(endCurrentIfMissing = true, reportPagingErrors = true)
 
-  private fun seekNextChapter(endCurrentIfMissing: Boolean) {
+  private fun seekNextChapter(
+    endCurrentIfMissing: Boolean,
+    reportPagingErrors: Boolean = false,
+  ) {
     val origin = currentChapterOrigin()
     if (nextChapterJob?.isActive == true && nextChapterOrigin == origin) return
     nextChapterJob?.cancel()
@@ -380,7 +383,7 @@ class VoicePlayer(
       val nextMediaItemIndex = player.nextMediaItemIndex.takeUnless { it == C.INDEX_UNSET }
       if (nextMediaItemIndex != null) {
         player.seekTo(nextMediaItemIndex, 0)
-      } else if (fetchNextOnlineChapter() || currentChapterOrigin() != origin) {
+      } else if (fetchNextOnlineChapter(reportPagingErrors) || currentChapterOrigin() != origin) {
         // Keep a paused player paused, and leave the current chapter untouched
         // until the source has supplied its successor.
         return@launch
@@ -399,7 +402,7 @@ class VoicePlayer(
     }
   }
 
-  private suspend fun fetchNextOnlineChapter(): Boolean {
+  private suspend fun fetchNextOnlineChapter(reportPagingErrors: Boolean): Boolean {
     val currentItem = player.currentMediaItem ?: return false
     val mediaId = currentItem.mediaId.toMediaIdOrNull() ?: return false
     val bookId = mediaId.bookId ?: return false
@@ -409,7 +412,11 @@ class VoicePlayer(
     if (currentChapterOrigin() != origin) return true
     val chapterId = mediaId.realChapterId ?: return true
     try {
-      onlinePlaybackCatalog.ensureChapterWindow(bookId, chapterId, force = true)
+      if (reportPagingErrors) {
+        onlinePlaybackCatalog.ensureChapterWindowForPlayback(bookId, chapterId, force = true)
+      } else {
+        onlinePlaybackCatalog.ensureChapterWindow(bookId, chapterId, force = true)
+      }
       val book = onlinePlaybackCatalog.book(bookId) ?: return true
       if (currentChapterOrigin() != origin) return true
       val items = mediaItemProvider.playbackItems(book)

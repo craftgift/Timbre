@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import voice.core.data.BookId
 import voice.core.data.ChapterId
@@ -19,6 +21,7 @@ import voice.core.online.ResolvedStream
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -201,6 +204,46 @@ class OnlinePlaybackCatalogTest {
     assertEquals(Unit, result)
     coVerify(exactly = 1) { val _ = service.extendChapterWindow(SOURCE, BOOK_ID, "c3", initial.chapters, true) }
     assertEquals(0, catalog.chapterWindowsVersion.value)
+  }
+
+  @Test
+  fun `reported chapter window failures reach playback errors`() = runTest {
+    val initial = shelfBook()
+    coEvery { service.shelfBook(initial.key) } returns null
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    catalog.stashForPlayback(initial)
+    val failure = IllegalStateException("操作频繁，请稍候再试")
+    coEvery { service.extendChapterWindow(SOURCE, BOOK_ID, "c3", initial.chapters, true) } throws failure
+    val reported = async(start = CoroutineStart.UNDISPATCHED) { catalog.playbackErrors.first() }
+
+    val thrown = assertFailsWith<IllegalStateException> {
+      catalog.ensureChapterWindowForPlayback(bookId(), ChapterId(OnlineUri.build(SOURCE, BOOK_ID, "c3")), force = true)
+    }
+
+    assertSame(failure, thrown)
+    val error = reported.await()
+    assertEquals(bookId().value, error.bookUri)
+    assertEquals("c3", error.chapterId)
+    assertEquals(OnlinePlaybackErrorKind.CONTENT, error.kind)
+    assertEquals("操作频繁，请稍候再试", error.detail)
+  }
+
+  @Test
+  fun `silent chapter window failures stay off the playback error channel`() = runTest {
+    val initial = shelfBook()
+    coEvery { service.shelfBook(initial.key) } returns null
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    catalog.stashForPlayback(initial)
+    coEvery { service.extendChapterWindow(SOURCE, BOOK_ID, "c3", initial.chapters, true) } throws IllegalStateException("offline")
+    val reported = async(start = CoroutineStart.UNDISPATCHED) {
+      withTimeoutOrNull(100) { catalog.playbackErrors.first() }
+    }
+
+    assertFailsWith<IllegalStateException> {
+      catalog.ensureChapterWindow(bookId(), ChapterId(OnlineUri.build(SOURCE, BOOK_ID, "c3")), force = true)
+    }
+
+    assertNull(reported.await())
   }
 
   @Test

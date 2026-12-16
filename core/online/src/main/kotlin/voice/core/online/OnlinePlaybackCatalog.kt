@@ -209,6 +209,29 @@ public class OnlinePlaybackCatalog(
     chapterId: ChapterId,
     force: Boolean = false,
   ) {
+    ensureChapterWindowInternal(bookId, chapterId, force, reportErrors = false)
+  }
+
+  /**
+   * Same as [ensureChapterWindow] for an explicit user action (tapping next),
+   * where a failure should surface in the playback error dialog. Background
+   * extension and automatic end-of-chapter retries keep using the silent
+   * [ensureChapterWindow] so they never interrupt playback with a popup.
+   */
+  public suspend fun ensureChapterWindowForPlayback(
+    bookId: BookId,
+    chapterId: ChapterId,
+    force: Boolean = false,
+  ) {
+    ensureChapterWindowInternal(bookId, chapterId, force, reportErrors = true)
+  }
+
+  private suspend fun ensureChapterWindowInternal(
+    bookId: BookId,
+    chapterId: ChapterId,
+    force: Boolean,
+    reportErrors: Boolean,
+  ) {
     val ref = OnlineUri.parse(chapterId.value) ?: return
     if (OnlineUri.buildBookUri(ref.source, ref.bookId) != bookId.value) return
     val key = OnlineBookRef(ref.source, ref.bookId).key
@@ -216,13 +239,20 @@ public class OnlinePlaybackCatalog(
       if (!isCurrent() || !service.supportsChapterPaging(ref.source)) return@withLock
       val assembled = assembleOnline(bookId, isCurrent) ?: return@withLock
       if (!isCurrent()) return@withLock
-      val chapters = service.extendChapterWindow(
-        source = ref.source,
-        bookId = ref.bookId,
-        currentChapterId = ref.chapterId,
-        knownChapters = assembled.chapters,
-        force = force,
-      ) ?: return@withLock
+      val chapters = try {
+        service.extendChapterWindow(
+          source = ref.source,
+          bookId = ref.bookId,
+          currentChapterId = ref.chapterId,
+          knownChapters = assembled.chapters,
+          force = force,
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        if (reportErrors) reportChapterWindowFailure(ref, e.message)
+        throw e
+      } ?: return@withLock
       if (!isCurrent() || chapters == assembled.chapters) return@withLock
       storeFetchedChapters(key, chapters, isCurrent)
       synchronized(chapterWindows) {
@@ -1344,19 +1374,49 @@ public class OnlinePlaybackCatalog(
     ref: OnlineChapterRef,
     failure: StreamResolution.Failure,
   ) {
-    val now = SystemClock.elapsedRealtime()
-    val dedupeKey = "${ref.source}::${ref.bookId}::${ref.chapterId}::${failure.kind}"
-    synchronized(stateLock) {
-      if (dedupeKey == lastErrorKey && now - lastErrorAt < ERROR_DEDUPE_MS) return
-      lastErrorKey = dedupeKey
-      lastErrorAt = now
-    }
     val error = OnlinePlaybackError(
       bookUri = OnlineUri.buildBookUri(ref.source, ref.bookId),
       chapterId = ref.chapterId,
       kind = failure.kind,
       detail = failure.detail,
     )
+    emitPlaybackError(
+      dedupeKey = "${ref.source}::${ref.bookId}::${ref.chapterId}::${failure.kind}",
+      error = error,
+    )
+  }
+
+  /**
+   * Surfaces a failed manual "next chapter" page fetch. Automatic retries and
+   * background window extension stay silent, so only the explicit next action
+   * asks for this report.
+   */
+  private fun reportChapterWindowFailure(
+    ref: OnlineChapterRef,
+    detail: String?,
+  ) {
+    val error = OnlinePlaybackError(
+      bookUri = OnlineUri.buildBookUri(ref.source, ref.bookId),
+      chapterId = ref.chapterId,
+      kind = OnlinePlaybackErrorKind.CONTENT,
+      detail = detail,
+    )
+    emitPlaybackError(
+      dedupeKey = "${ref.source}::${ref.bookId}::${ref.chapterId}::chapterWindow",
+      error = error,
+    )
+  }
+
+  private fun emitPlaybackError(
+    dedupeKey: String,
+    error: OnlinePlaybackError,
+  ) {
+    val now = SystemClock.elapsedRealtime()
+    synchronized(stateLock) {
+      if (dedupeKey == lastErrorKey && now - lastErrorAt < ERROR_DEDUPE_MS) return
+      lastErrorKey = dedupeKey
+      lastErrorAt = now
+    }
     if (!_playbackErrors.tryEmit(error)) {
       Logger.w("Dropped an online playback error, the previous one is still uncollected")
     }

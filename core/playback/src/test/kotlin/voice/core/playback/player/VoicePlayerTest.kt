@@ -352,18 +352,18 @@ class VoicePlayerTest {
     awaitReady()
     player.play()
     every { onlinePlaybackCatalog.isOnlineBookId(bookId) } returns true
-    coEvery { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) } throws IllegalStateException("offline")
+    coEvery { onlinePlaybackCatalog.ensureChapterWindowForPlayback(bookId, first.id, true) } throws IllegalStateException("offline")
 
     player.forceSeekToNext()
     player.shouldHavePosition(0, 3_000)
-    coEvery { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) } coAnswers {
+    coEvery { onlinePlaybackCatalog.ensureChapterWindowForPlayback(bookId, first.id, true) } coAnswers {
       currentBook = book(listOf(first, second), bookId)
     }
     coEvery { onlinePlaybackCatalog.book(bookId) } answers { currentBook }
     player.forceSeekToNext()
     player.shouldHavePosition(1, 0)
     assertTrue(player.playWhenReady)
-    coVerify(exactly = 2) { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) }
+    coVerify(exactly = 2) { onlinePlaybackCatalog.ensureChapterWindowForPlayback(bookId, first.id, true) }
   }
 
   @Test
@@ -373,10 +373,10 @@ class VoicePlayerTest {
     setMediaItems(listOf(first))
     every { onlinePlaybackCatalog.isOnlineBookId(bookId) } returns true
     val resolved = CompletableDeferred<Unit>()
-    coEvery { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) } coAnswers { resolved.await() }
+    coEvery { onlinePlaybackCatalog.ensureChapterWindowForPlayback(bookId, first.id, true) } coAnswers { resolved.await() }
     coEvery { onlinePlaybackCatalog.book(bookId) } returns book(listOf(first, chapter(mark)), bookId)
     player.forceSeekToNext()
-    coVerify(exactly = 1) { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) }
+    coVerify(exactly = 1) { onlinePlaybackCatalog.ensureChapterWindowForPlayback(bookId, first.id, true) }
 
     val replacement = BookId(Uuid.random().toString())
     currentBook = book(listOf(first, chapter(mark), chapter(mark)), replacement)
@@ -397,7 +397,7 @@ class VoicePlayerTest {
     setMediaItems(listOf(first))
     every { onlinePlaybackCatalog.isOnlineBookId(bookId) } returns true
     val resolved = CompletableDeferred<Unit>()
-    coEvery { onlinePlaybackCatalog.ensureChapterWindow(bookId, first.id, true) } coAnswers { resolved.await() }
+    coEvery { onlinePlaybackCatalog.ensureChapterWindowForPlayback(bookId, first.id, true) } coAnswers { resolved.await() }
     coEvery { onlinePlaybackCatalog.book(bookId) } returns book(listOf(first, second), bookId)
     player.forceSeekToNext()
     player.clearMediaItems()
@@ -418,7 +418,7 @@ class VoicePlayerTest {
 
     player.forceSeekToNext()
     assertTrue(player.currentPosition >= 59_999)
-    coVerify(exactly = 0) { onlinePlaybackCatalog.ensureChapterWindow(any(), any(), any()) }
+    coVerify(exactly = 0) { onlinePlaybackCatalog.ensureChapterWindowForPlayback(any(), any(), any()) }
   }
 
   @Test
