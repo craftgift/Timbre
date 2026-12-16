@@ -666,7 +666,7 @@
     <string name="extensions_login">Sign in</string>
     <string name="extensions_logged_in">Signed in as %1$s</string>
     <string name="extensions_logout_failed">Could not sign out: %1$s</string>
-    <string name="extensions_imported">Imported %1$s v%2$s (%3$d sources)</string>
+    <string name="extensions_imported" tools:ignore="PluralsCandidate">Imported %1$s v%2$s (%3$d sources)</string>
     <string name="extensions_import_failed">Import failed: %1$s</string>
     <string name="extensions_unknown_error">Unknown error</string>
     <string name="extensions_login_unavailable">This source has no login page</string>
