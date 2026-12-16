@@ -31,10 +31,14 @@ import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import voice.core.common.cookieOrigins
+import voice.core.common.mergeCookieHeaders
 import voice.core.common.rootGraphAs
+import voice.core.strings.R as StringsR
 
 /**
  * The source's own login page, hosted in the app. The user signs in on the
@@ -70,7 +74,7 @@ fun ExtensionLoginScreen(
     }
     if (pageFailed) {
       Text(
-        text = "页面加载失败，检查网络后重试",
+        text = stringResource(StringsR.string.extensions_login_page_failed),
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -175,7 +179,7 @@ fun ExtensionLoginScreen(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      TextButton(onClick = viewModel::back) { Text("返回") }
+      TextButton(onClick = viewModel::back) { Text(stringResource(StringsR.string.common_action_back)) }
       Text(
         text = state.loginUrl.orEmpty().substringAfter("://").substringBefore('/'),
         style = MaterialTheme.typography.titleSmall,
@@ -188,7 +192,11 @@ fun ExtensionLoginScreen(
           onClick = { viewModel.switchVersion() },
           enabled = !state.busy,
         ) {
-          Text(if (state.usingAlt) "手机版" else "电脑版")
+          Text(
+            stringResource(
+              if (state.usingAlt) StringsR.string.extensions_login_mobile else StringsR.string.extensions_login_desktop,
+            ),
+          )
         }
       }
       TextButton(
@@ -198,7 +206,11 @@ fun ExtensionLoginScreen(
         },
         enabled = state.url != null && !state.busy,
       ) {
-        Text(if (state.busy) "校验中…" else "完成登录")
+        Text(
+          stringResource(
+            if (state.busy) StringsR.string.extensions_login_checking else StringsR.string.extensions_login_finish,
+          ),
+        )
       }
     }
   }
@@ -242,39 +254,9 @@ private const val MOBILE_USER_AGENT: String =
   "Mozilla/5.0 (Linux; Android 13; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) " +
     "Chrome/122.0.0.0 Mobile Safari/537.36"
 
-/**
- * Reads the session the user just created.
- *
- * `getCookie(loginPageUrl)` only returns cookies applicable to *that* URL, and
- * plenty of sites park their session on the parent domain (NetEase keeps
- * `MUSIC_U` on `music.163.com` while the login form lives on
- * `y.music.163.com`) or in `localStorage`. Querying the registrable root as
- * well, and falling back to a known token cookie name in `localStorage`, is
- * what keeps a "logged in" badge from turning into a signed-out session after
- * the next restart.
- */
+/** Reads the session the user just created: page cookies plus the registrable root. */
 private fun readWebViewSession(url: String): String {
   val manager = CookieManager.getInstance()
   manager.flush()
-  val origins = listOfNotNull(url, registrableRootOf(url))
-  val pairs = origins
-    .flatMap { manager.getCookie(it).orEmpty().split(';') }
-    .map { it.trim() }
-    .filter { it.isNotEmpty() && it.contains('=') }
-  return pairs.associateBy { it.substringBefore('=') }.values.joinToString("; ")
+  return mergeCookieHeaders(cookieOrigins(url).map(manager::getCookie))
 }
-
-/**
- * `https://y.music.163.com/m/login` → `https://music.163.com/`.
- * Handles the common two-label suffixes (`com.cn`, `co.uk`) so the root is the
- * registrable domain rather than an unrelated public suffix.
- */
-private fun registrableRootOf(url: String): String? = runCatching {
-  val uri = java.net.URI(url)
-  val host = uri.host ?: return null
-  val labels = host.split('.')
-  if (labels.size < 3) return null
-  val secondLevelIsSuffix = labels[labels.size - 2].length <= 3
-  val take = if (secondLevelIsSuffix && labels.size >= 4) 3 else 2
-  "${uri.scheme}://" + labels.takeLast(take).joinToString(".") + "/"
-}.getOrNull()

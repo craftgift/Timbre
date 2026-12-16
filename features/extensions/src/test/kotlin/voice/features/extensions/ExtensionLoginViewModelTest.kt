@@ -29,10 +29,11 @@ class ExtensionLoginViewModelTest {
   private val profile = SourceProfile("test", "https://m.example.org", loginAltUrl = "https://example.org", canCheckLogin = true)
 
   private fun TestScope.create(): ExtensionLoginViewModel = ExtensionLoginViewModel(
-    auth,
-    navigator,
-    DispatcherProvider(mainImmediate = UnconfinedTestDispatcher(testScheduler)),
-    profile.id,
+    application = mockk(relaxed = true),
+    authService = auth,
+    navigator = navigator,
+    dispatcherProvider = DispatcherProvider(mainImmediate = UnconfinedTestDispatcher(testScheduler)),
+    sourceId = profile.id,
   )
 
   @Test

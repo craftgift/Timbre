@@ -69,7 +69,14 @@ internal class SharedExtensionDeviceFixtures(language: String) : Closeable {
   private val auth = ExtensionAuthService::class.java
     .getDeclaredConstructor(ExtensionEngineProvider::class.java, ExtensionSessionStore::class.java)
     .apply { isAccessible = true }.newInstance(provider, extension.session)
-  val listener = ExtensionsViewModel(manager, auth, DispatcherProvider(), navigator, Origin.Default)
+  val listener = ExtensionsViewModel(
+    application = ApplicationProvider.getApplicationContext(),
+    extensionManager = manager,
+    authService = auth,
+    dispatcherProvider = DispatcherProvider(),
+    navigator = navigator,
+    origin = Origin.Default,
+  )
   private val evidence = File(target.filesDir, "audit-evidence/shared-extension/${extension.caseDirectory.name}")
 
   init {

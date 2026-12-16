@@ -3,6 +3,7 @@ package voice.features.cloudDrive
 import android.webkit.CookieManager
 import androidx.core.net.toUri
 import voice.core.cloudDrive.CloudDriveWebAuth
+import voice.core.common.mergeCookieHeaders
 
 internal class CloudDriveWebSession(private val auth: CloudDriveWebAuth) {
   fun allowed(url: String): Boolean = runCatching {
@@ -35,16 +36,6 @@ internal class CloudDriveWebSession(private val auth: CloudDriveWebAuth) {
   }
 
   companion object {
-    fun mergeCookies(vararg headers: String?): String {
-      val values = linkedMapOf<String, String>()
-      headers.filterNotNull().forEach { header ->
-        header.split(';').forEach { part ->
-          val cookie = part.trim()
-          val name = cookie.substringBefore('=')
-          if (name.isNotBlank() && '=' in cookie) values[name] = cookie
-        }
-      }
-      return values.values.joinToString("; ")
-    }
+    fun mergeCookies(vararg headers: String?): String = mergeCookieHeaders(headers.toList())
   }
 }

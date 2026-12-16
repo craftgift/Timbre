@@ -1,5 +1,6 @@
 package voice.features.extensions
 
+import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -21,6 +22,7 @@ import voice.core.extension.InstalledExtensionPackage
 import voice.navigation.Destination
 import voice.navigation.Navigator
 import voice.navigation.Origin
+import voice.core.strings.R as StringsR
 
 data class ExtensionSourceUi(
   val sourceId: String,
@@ -60,6 +62,7 @@ data class ExtensionsViewState(
 
 @AssistedInject
 class ExtensionsViewModel(
+  private val application: Application,
   private val extensionManager: ExtensionManager,
   private val authService: ExtensionAuthService,
   dispatcherProvider: DispatcherProvider,
@@ -106,7 +109,12 @@ class ExtensionsViewModel(
   fun onLogoutClick(sourceId: String) {
     scope.launch {
       runCatching { authService.logout(sourceId) }
-        .onFailure { message.value = "退出登录失败：${it.message ?: "未知错误"}" }
+        .onFailure {
+          message.value = application.getString(
+            StringsR.string.extensions_logout_failed,
+            it.message ?: application.getString(StringsR.string.extensions_unknown_error),
+          )
+        }
     }
   }
 
@@ -211,7 +219,12 @@ class ExtensionsViewModel(
   }
 
   private fun announce(manifest: voice.core.extension.engine.ExtensionManifest) {
-    message.value = "已导入 ${manifest.name} v${manifest.version}（${manifest.sources.size} 个源）"
+    message.value = application.getString(
+      StringsR.string.extensions_imported,
+      manifest.name,
+      manifest.version,
+      manifest.sources.size,
+    )
   }
 
   private fun runBusy(block: suspend () -> Unit) {
@@ -226,7 +239,11 @@ class ExtensionsViewModel(
     }
   }
 
-  private fun Exception.userMessage(): String = (this as? ExtensionInstallException)?.message ?: "导入失败：${this.message ?: "未知错误"}"
+  private fun Exception.userMessage(): String = (this as? ExtensionInstallException)?.message
+    ?: application.getString(
+      StringsR.string.extensions_import_failed,
+      message ?: application.getString(StringsR.string.extensions_unknown_error),
+    )
 
   private fun InstalledExtensionPackage.toUi(accounts: Map<String, ExtensionAccount>): ExtensionPackageUi {
     val ordered = orderedSources()

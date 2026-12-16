@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -46,6 +47,7 @@ import voice.core.online.OnlineSourceServiceProvider
 import voice.features.bookOverview.paging.PagedList
 import voice.features.bookOverview.search.OnlineChaptersDialog
 import voice.features.bookOverview.search.OnlineResultRow
+import voice.core.strings.R as StringsR
 
 private data class RecommendSource(
   val source: String,
@@ -90,14 +92,15 @@ private fun discoverKey(result: OnlineSearchResult): String = result.source + re
 
 private fun OnlineRecommendGroup.cacheKey(): String = "$source/$groupId"
 
-/** Turns raw engine errors into something that tells the user what to do. */
-private fun loadErrorMessage(e: Exception): String {
-  val raw = e.message.orEmpty().trim()
+/** The raw failure text, localized by [discoverErrorMessage] while rendering. */
+private fun loadErrorMessage(e: Exception): String = e.message.orEmpty().trim()
+
+@Composable
+private fun discoverErrorMessage(raw: String): String {
   return when {
-    raw.contains("timeout", ignoreCase = true) ->
-      "连接接口源超时：站点或网络暂时没响应，可点「重试」再试一次。"
-    raw.isBlank() -> "加载失败，可点「重试」再试一次。"
-    else -> "加载失败：$raw"
+    raw.contains("timeout", ignoreCase = true) -> stringResource(StringsR.string.discover_load_error_timeout)
+    raw.isBlank() -> stringResource(StringsR.string.discover_load_error_generic)
+    else -> stringResource(StringsR.string.discover_load_error_detail, raw)
   }
 }
 
@@ -267,7 +270,7 @@ internal fun DiscoverContent(
 
   Column(modifier = modifier.fillMaxSize().padding(contentPadding)) {
     Text(
-      text = "接口源",
+      text = stringResource(StringsR.string.discover_sources_label),
       style = MaterialTheme.typography.labelMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp),
@@ -333,12 +336,12 @@ internal fun DiscoverContent(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = error.orEmpty(),
+            text = discoverErrorMessage(error.orEmpty()),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.weight(1f),
           )
-          TextButton(onClick = { retryToken++ }) { Text("重试") }
+          TextButton(onClick = { retryToken++ }) { Text(stringResource(StringsR.string.common_error_generic_retry)) }
         }
       }
       when {
@@ -347,8 +350,14 @@ internal fun DiscoverContent(
             CircularProgressIndicator()
           }
         }
-        sources.isEmpty() -> Text(text = "未安装带推荐位的接口源", modifier = Modifier.padding(16.dp))
-        paging.items.isEmpty() -> Text(text = "暂无推荐书籍", modifier = Modifier.padding(16.dp))
+        sources.isEmpty() -> Text(
+          text = stringResource(StringsR.string.discover_empty_sources),
+          modifier = Modifier.padding(16.dp),
+        )
+        paging.items.isEmpty() -> Text(
+          text = stringResource(StringsR.string.discover_empty_books),
+          modifier = Modifier.padding(16.dp),
+        )
         else -> {
           LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             items(paging.items, key = ::discoverKey) { result ->
@@ -363,7 +372,7 @@ internal fun DiscoverContent(
                 ) {
                   CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                   Text(
-                    text = "加载更多…",
+                    text = stringResource(StringsR.string.discover_loading_more),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp),
@@ -376,17 +385,17 @@ internal fun DiscoverContent(
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
                   Text(
-                    text = moreError.orEmpty(),
+                    text = discoverErrorMessage(moreError.orEmpty()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
                   )
-                  TextButton(onClick = { moreRetryToken++ }) { Text("重试") }
+                  TextButton(onClick = { moreRetryToken++ }) { Text(stringResource(StringsR.string.common_error_generic_retry)) }
                 }
               }
               paging.endReached && paging.items.isNotEmpty() -> item {
                 Text(
-                  text = "已经到底了",
+                  text = stringResource(StringsR.string.discover_end_reached),
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   modifier = Modifier.fillMaxWidth().padding(16.dp),

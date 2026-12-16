@@ -357,7 +357,6 @@ private fun SourceRow(
 ) {
   ListItem(
     modifier = modifier,
-    supportingContent = { Text("jdr:${source.sourceId}") },
     trailingContent = {
       Row(verticalAlignment = Alignment.CenterVertically) {
         // Only sources that declared a login contract (or already hold a
@@ -365,7 +364,9 @@ private fun SourceRow(
         if (source.canLogin) {
           TextButton(onClick = if (source.nickname != null) onLogout else onLogin) {
             Text(
-              text = source.nickname?.let { "已登录 $it" } ?: "登录",
+              text = source.nickname
+                ?.let { stringResource(StringsR.string.extensions_logged_in, it) }
+                ?: stringResource(StringsR.string.extensions_login),
               maxLines = 1,
             )
           }

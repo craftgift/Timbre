@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import voice.core.common.registrableDomain
 import voice.core.extension.engine.SourceCookieJar
 
 /** One cookie owned by one source, with the attributes needed to match it. */
@@ -352,31 +353,5 @@ public class ExtensionSessionStore internal constructor(private val storeFactory
 
   private companion object {
     private const val PERSIST_DEBOUNCE_MS = 150L
-
-    /**
-     * Two-label public suffixes that would otherwise look like a registrable
-     * domain (`m.example.com.cn` must widen to `example.com.cn`, not `com.cn`).
-     */
-    private val SECOND_LEVEL_SUFFIXES = setOf(
-      "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn",
-      "co.uk", "org.uk", "com.au", "com.hk", "com.tw", "com.sg", "co.jp", "co.kr",
-    )
-
-    /**
-     * Registrable domain of [host], without okhttp's `topPrivateDomain()`: that
-     * one reads a bundled public-suffix resource which this app does not ship,
-     * and it throws on Android instead of degrading.
-     */
-    internal fun registrableDomain(host: String): String {
-      if (host.isEmpty() || host.contains(':') || host.all { it.isDigit() || it == '.' }) return host
-      val labels = host.split('.')
-      if (labels.size <= 2) return host
-      val lastTwo = labels.takeLast(2).joinToString(".")
-      return if (lastTwo in SECOND_LEVEL_SUFFIXES) {
-        labels.takeLast(3).joinToString(".")
-      } else {
-        lastTwo
-      }
-    }
   }
 }

@@ -1,5 +1,6 @@
 package voice.features.extensions
 
+import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,6 +16,7 @@ import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
 import voice.core.extension.ExtensionAuthService
 import voice.navigation.Navigator
+import voice.core.strings.R as StringsR
 
 data class ExtensionLoginViewState(
   val loginUrl: String? = null,
@@ -47,6 +49,7 @@ data class ExtensionLoginViewState(
  */
 @AssistedInject
 class ExtensionLoginViewModel(
+  private val application: Application,
   private val authService: ExtensionAuthService,
   private val navigator: Navigator,
   dispatcherProvider: DispatcherProvider,
@@ -67,7 +70,7 @@ class ExtensionLoginViewModel(
           state.value.copy(
             loading = false,
             unsupported = true,
-            error = "这个源没有提供登录入口",
+            error = application.getString(StringsR.string.extensions_login_unavailable),
           )
         } else {
           state.value.copy(
@@ -80,7 +83,10 @@ class ExtensionLoginViewModel(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        state.value = state.value.copy(loading = false, error = e.message ?: "读取源信息失败")
+        state.value = state.value.copy(
+          loading = false,
+          error = e.message ?: application.getString(StringsR.string.extensions_login_profile_failed),
+        )
       }
     }
   }
@@ -97,7 +103,7 @@ class ExtensionLoginViewModel(
     val page = current.url
     if (leaving || current.busy || page == null) return
     if (cookieHeader.isBlank()) {
-      state.value = current.copy(error = "还没有读到登录状态，请先在页面里完成登录")
+      state.value = current.copy(error = application.getString(StringsR.string.extensions_login_not_ready))
       return
     }
     state.value = current.copy(busy = true, error = null)
@@ -137,7 +143,7 @@ class ExtensionLoginViewModel(
       .removePrefix("Error: ")
       .replace(Regex("""\s+at\s+[^\s(]+\s*\(.*$"""), "")
       .trim()
-    return text.ifEmpty { "登录校验失败，请稍后重试" }
+    return text.ifEmpty { application.getString(StringsR.string.extensions_login_verify_failed) }
   }
 
   fun stop() {

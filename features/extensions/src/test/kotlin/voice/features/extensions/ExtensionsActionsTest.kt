@@ -18,6 +18,7 @@ class ExtensionsActionsTest {
     val navigator = mockk<Navigator>(relaxed = true)
     val dispatcher = UnconfinedTestDispatcher()
     val model = ExtensionsViewModel(
+      application = mockk(relaxed = true),
       extensionManager = mockk<ExtensionManager>(relaxed = true),
       authService = mockk<ExtensionAuthService>(relaxed = true),
       dispatcherProvider = DispatcherProvider(dispatcher, dispatcher, dispatcher),
