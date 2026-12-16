@@ -175,7 +175,7 @@ fun ExtensionLoginScreen(
     ) {
       TextButton(onClick = viewModel::back) { Text(stringResource(StringsR.string.common_action_back)) }
       Text(
-        text = state.loginUrl.orEmpty().substringAfter("://").substringBefore('/'),
+        text = state.url.orEmpty().substringAfter("://").substringBefore('/'),
         style = MaterialTheme.typography.titleSmall,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
