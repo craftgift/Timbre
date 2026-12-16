@@ -1,13 +1,10 @@
 package voice.features.settings.discover
 
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,10 +21,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -48,6 +42,8 @@ import voice.core.common.rootGraphAs
 import voice.core.online.OnlineRecommendGroup
 import voice.core.online.OnlineSourceInfo
 import voice.core.online.OnlineSourceService
+import voice.core.ui.DragHandle
+import voice.core.ui.VerticalDragReorderState
 import voice.core.ui.icons.VoiceIcons
 import voice.features.settings.views.DiscoverPageRow
 import voice.navigation.Destination
@@ -64,8 +60,7 @@ private fun DiscoverSettingsScreen(
 ) {
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   val listState = rememberLazyListState()
-  var draggingKey by remember { mutableStateOf<String?>(null) }
-  var dragOffset by remember { mutableFloatStateOf(0f) }
+  val drag = remember { VerticalDragReorderState() }
   // Hold the local order while dragging so DataStore emissions never snap rows back mid-gesture.
   var sourceOrder by remember { mutableStateOf<List<String>>(emptyList()) }
   var expandedSource by remember { mutableStateOf<String?>(null) }
@@ -82,38 +77,24 @@ private fun DiscoverSettingsScreen(
   }
 
   fun startDrag(key: String) {
-    if (draggingKey != null) return
-    draggingKey = key
-    dragOffset = 0f
+    drag.start(key)
   }
 
   fun dragBy(deltaY: Float) {
-    val key = draggingKey ?: return
-    dragOffset += deltaY
-    val info = listState.layoutInfo.visibleItemsInfo
-    val mine = info.firstOrNull { it.key == key } ?: return
-    val center = mine.offset + mine.size / 2f + dragOffset
-    val target = info.firstOrNull { item ->
-      val targetKey = item.key as? String ?: return@firstOrNull false
-      targetKey.startsWith(SOURCE_KEY_PREFIX) &&
-        targetKey != key &&
-        center >= item.offset &&
-        center < item.offset + item.size
-    } ?: return
-    val targetKey = target.key as? String ?: return
+    val crossing = drag.dragBy(deltaY, listState) ?: return
+    val key = crossing.draggedKey
+    val targetKey = crossing.targetKey
     val from = sourceOrder.indexOf(key.removePrefix(SOURCE_KEY_PREFIX))
     val to = sourceOrder.indexOf(targetKey.removePrefix(SOURCE_KEY_PREFIX))
     if (from < 0 || to < 0 || from == to) return
     sourceOrder = sourceOrder.toMutableList().also { it.add(to, it.removeAt(from)) }
     // Persist on each crossing so releasing outside the handle never drops the new order.
     onReorderSources(sourceOrder)
-    dragOffset += mine.offset - target.offset
+    drag.afterSwap(crossing)
   }
 
   fun finishDrag() {
-    if (draggingKey == null) return
-    draggingKey = null
-    dragOffset = 0f
+    if (drag.finish() == null) return
     if (sourceOrder.isNotEmpty()) {
       onReorderSources(sourceOrder)
     }
@@ -183,7 +164,7 @@ private fun DiscoverSettingsScreen(
           key = { _, source -> "$SOURCE_KEY_PREFIX${source.name}" },
         ) { index, source ->
           val rowKey = "$SOURCE_KEY_PREFIX${source.name}"
-          val dragging = draggingKey == rowKey
+          val dragging = drag.draggingKey == rowKey
           val baseModifier = if (dragging) {
             Modifier.animateItem(placementSpec = null)
           } else {
@@ -200,7 +181,7 @@ private fun DiscoverSettingsScreen(
             onReorderGroups = { order -> onReorderGroups(source.name, order) },
             modifier = baseModifier
               .zIndex(if (dragging) 1f else 0f)
-              .graphicsLayer { translationY = if (dragging) dragOffset else 0f },
+              .graphicsLayer { translationY = if (dragging) drag.dragOffset else 0f },
             onDragStart = { startDrag(rowKey) },
             onDrag = ::dragBy,
             onDragEnd = ::finishDrag,
@@ -310,35 +291,6 @@ private fun DiscoverOrderSourceRow(
         }
       }
     }
-  }
-}
-
-@Composable
-private fun DragHandle(
-  onDragStart: () -> Unit,
-  onDrag: (Float) -> Unit,
-  onDragEnd: () -> Unit,
-) {
-  val currentStart by rememberUpdatedState(onDragStart)
-  val currentDrag by rememberUpdatedState(onDrag)
-  val currentEnd by rememberUpdatedState(onDragEnd)
-  Box(
-    modifier = Modifier
-      .size(40.dp)
-      .pointerInput(Unit) {
-        detectDragGestures(
-          onDragStart = { currentStart() },
-          onDragEnd = { currentEnd() },
-          onDragCancel = { currentEnd() },
-          onDrag = { change, amount ->
-            change.consume()
-            currentDrag(amount.y)
-          },
-        )
-      },
-    contentAlignment = Alignment.Center,
-  ) {
-    Text("≡", style = MaterialTheme.typography.titleLarge)
   }
 }
 

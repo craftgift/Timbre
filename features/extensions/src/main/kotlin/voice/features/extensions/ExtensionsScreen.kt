@@ -3,13 +3,10 @@ package voice.features.extensions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -20,7 +17,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -32,16 +28,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -51,6 +44,8 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.IntoSet
 import dev.zacsweers.metro.Provides
 import voice.core.common.rootGraphAs
+import voice.core.ui.DragHandle
+import voice.core.ui.VerticalDragReorderState
 import voice.core.ui.icons.VoiceIcons
 import voice.navigation.Destination
 import voice.navigation.NavEntryProvider
@@ -116,8 +111,7 @@ private fun ExtensionsView(
     viewState.message?.let { snackbarHostState.showSnackbar(it) }
   }
   val listState = rememberLazyListState()
-  var draggingKey by remember { mutableStateOf<String?>(null) }
-  var dragOffset by remember { mutableFloatStateOf(0f) }
+  val drag = remember { VerticalDragReorderState() }
   // Local order while dragging: the DataStore is only written on drag end, so
   // the list never re-sorts from under the finger.
   var packageOrder by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -152,56 +146,46 @@ private fun ExtensionsView(
   }
 
   fun startDrag(key: String) {
-    // A second finger on another handle would otherwise replace draggingKey
-    // while the first gesture keeps sending deltas.
-    if (draggingKey != null) return
-    draggingKey = key
-    dragOffset = 0f
+    drag.start(key)
   }
 
   fun dragBy(deltaY: Float) {
-    val key = draggingKey ?: return
-    dragOffset += deltaY
-    val info = listState.layoutInfo.visibleItemsInfo
-    val mine = info.firstOrNull { it.key == key } ?: return
-    val center = mine.offset + mine.size / 2f + dragOffset
-    val target = info.firstOrNull {
-      it.key != key && center >= it.offset && center < it.offset + it.size
-    } ?: return
-    val targetKey = target.key as? String ?: return
-
-    if (key.startsWith("pkg:") && targetKey.startsWith("pkg:")) {
-      val from = packageOrder.indexOf(key.removePrefix("pkg:"))
-      val to = packageOrder.indexOf(targetKey.removePrefix("pkg:"))
-      if (from < 0 || to < 0 || from == to) return
-      packageOrder = packageOrder.toMutableList().also { it.add(to, it.removeAt(from)) }
-      // Persist on every crossing: ending the gesture outside the handle can
-      // skip onDragEnd, and the order would otherwise snap back.
-      listener.onPackageReorder(packageOrder)
-      dragOffset += mine.offset - target.offset
-    } else if (key.startsWith("src:") && targetKey.startsWith("src:")) {
-      val srcId = key.removePrefix("src:")
-      val targetSrc = targetKey.removePrefix("src:")
-      // Sources can only move inside their own package.
-      val pkgId = sourceOrders.entries.firstOrNull { srcId in it.value }?.key ?: return
-      val order = sourceOrders[pkgId] ?: return
-      if (targetSrc !in order) return
-      val from = order.indexOf(srcId)
-      val to = order.indexOf(targetSrc)
-      if (from < 0 || to < 0 || from == to) return
-      val moved = sourceOrders + (pkgId to order.toMutableList().also { it.add(to, it.removeAt(from)) })
-      sourceOrders = moved
-      // Same reasoning as packages: don't rely on the gesture surviving until
-      // onDragEnd before the new order reaches the store.
-      listener.onSourceReorder(pkgId, moved.getValue(pkgId))
-      dragOffset += mine.offset - target.offset
+    val crossing = drag.dragBy(deltaY, listState) ?: return
+    val key = crossing.draggedKey
+    val targetKey = crossing.targetKey
+    when {
+      key.startsWith("pkg:") && targetKey.startsWith("pkg:") -> {
+        val from = packageOrder.indexOf(key.removePrefix("pkg:"))
+        val to = packageOrder.indexOf(targetKey.removePrefix("pkg:"))
+        if (from < 0 || to < 0 || from == to) return
+        packageOrder = packageOrder.toMutableList().also { it.add(to, it.removeAt(from)) }
+        // Persist on every crossing: ending the gesture outside the handle can
+        // skip onDragEnd, and the order would otherwise snap back.
+        listener.onPackageReorder(packageOrder)
+        drag.afterSwap(crossing)
+      }
+      key.startsWith("src:") && targetKey.startsWith("src:") -> {
+        val srcId = key.removePrefix("src:")
+        val targetSrc = targetKey.removePrefix("src:")
+        // Sources can only move inside their own package.
+        val pkgId = sourceOrders.entries.firstOrNull { srcId in it.value }?.key ?: return
+        val order = sourceOrders[pkgId] ?: return
+        if (targetSrc !in order) return
+        val from = order.indexOf(srcId)
+        val to = order.indexOf(targetSrc)
+        if (from < 0 || to < 0 || from == to) return
+        val moved = sourceOrders + (pkgId to order.toMutableList().also { it.add(to, it.removeAt(from)) })
+        sourceOrders = moved
+        // Same reasoning as packages: don't rely on the gesture surviving until
+        // onDragEnd before the new order reaches the store.
+        listener.onSourceReorder(pkgId, moved.getValue(pkgId))
+        drag.afterSwap(crossing)
+      }
     }
   }
 
   fun finishDrag() {
-    val key = draggingKey ?: return
-    draggingKey = null
-    dragOffset = 0f
+    val key = drag.finish() ?: return
     when {
       key.startsWith("pkg:") -> listener.onPackageReorder(packageOrder)
       key.startsWith("src:") -> {
@@ -250,7 +234,7 @@ private fun ExtensionsView(
         }
       }
       items(rows, key = { it.key }) { row ->
-        val dragging = draggingKey == row.key
+        val dragging = drag.draggingKey == row.key
         // A dragged row already follows the finger through graphicsLayer; if
         // animateItem also animated its placement the offset would apply twice
         // and the card would jump ahead of the pointer.
@@ -261,7 +245,7 @@ private fun ExtensionsView(
         }
         val shared = base
           .zIndex(if (dragging) 1f else 0f)
-          .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
+          .graphicsLayer { translationY = if (dragging) drag.dragOffset else 0f }
         when (row) {
           is ExtensionRow.PackageRow -> PackageRow(
             pkg = row.pkg,
@@ -377,36 +361,6 @@ private fun SourceRow(
     },
   ) {
     Text(source.name)
-  }
-}
-
-/** Drag handle: a plain Box so it never competes with the switch beside it. */
-@Composable
-private fun DragHandle(
-  onDragStart: () -> Unit,
-  onDrag: (Float) -> Unit,
-  onDragEnd: () -> Unit,
-) {
-  val currentStart by rememberUpdatedState(onDragStart)
-  val currentDrag by rememberUpdatedState(onDrag)
-  val currentEnd by rememberUpdatedState(onDragEnd)
-  Box(
-    modifier = Modifier
-      .size(40.dp)
-      .pointerInput(Unit) {
-        detectDragGestures(
-          onDragStart = { currentStart() },
-          onDragEnd = { currentEnd() },
-          onDragCancel = { currentEnd() },
-          onDrag = { change, amount ->
-            change.consume()
-            currentDrag(amount.y)
-          },
-        )
-      },
-    contentAlignment = Alignment.Center,
-  ) {
-    Text("≡", style = MaterialTheme.typography.titleLarge)
   }
 }
 
