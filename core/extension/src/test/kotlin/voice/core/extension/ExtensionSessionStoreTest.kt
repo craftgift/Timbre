@@ -2,6 +2,7 @@ package voice.core.extension
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -76,7 +77,9 @@ class ExtensionSessionStoreTest {
 
     assertEquals("开心我的快乐", store.account("source-acc")?.nickname)
     assertNull(store.account("source-none"))
-    assertTrue(store.accounts.value.containsKey("source-acc"))
+    // accounts is derived on an IO collector, so wait for it to catch up.
+    val accounts = store.accounts.first { it.containsKey("source-acc") }
+    assertTrue(accounts.containsKey("source-acc"))
   }
 
   /** Logging out drops cookies and the account but keeps the source's settings. */
