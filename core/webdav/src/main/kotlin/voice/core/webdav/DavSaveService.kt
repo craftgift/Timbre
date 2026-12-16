@@ -111,9 +111,11 @@ public class DavSaveService(
     } catch (e: Exception) {
       val reason = when (e) {
         is WebDavException.Auth -> Reason.AUTH
+        is WebDavException.Forbidden -> Reason.WRITE_DENIED
         is WebDavException.NotFound -> Reason.MISSING
         is WebDavException.Http -> when (e.code) {
-          401, 403 -> Reason.AUTH
+          401 -> Reason.AUTH
+          403 -> Reason.WRITE_DENIED
           404, 409, 410 -> Reason.MISSING
           412 -> Reason.UNSUPPORTED
           405, 501, in 300..399 -> Reason.UNSUPPORTED

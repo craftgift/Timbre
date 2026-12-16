@@ -140,3 +140,9 @@ internal fun BackupBookOrigin.cloudName(): String = when (this) {
   is BackupBookOrigin.Cloud -> providerName ?: providerId
   else -> ""
 }
+
+internal fun WebDavBrowseError.messageRes(): Int = when (this) {
+  WebDavBrowseError.Auth -> StringsR.string.webdav_error_auth
+  WebDavBrowseError.Forbidden -> StringsR.string.webdav_error_forbidden
+  WebDavBrowseError.Generic -> StringsR.string.webdav_error
+}

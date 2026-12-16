@@ -166,7 +166,7 @@ internal class WebDavUiTimingDeviceFixtures private constructor(private val owne
         val authenticated = gate != null && request.headers["Authorization"] == client.basicAuth(gate.username, gate.password)
         probeRequests += JSONObject().put("path", request.url.encodedPath).put("method", request.method)
           .put("authorizationMatchesSyntheticCredentials", authenticated)
-        if (gate == null || !authenticated || request.method != "PROPFIND") return MockResponse.Builder().code(403).build()
+        if (gate == null || !authenticated || request.method != "PROPFIND") return MockResponse.Builder().code(401).build()
         val _ = gate.requests.incrementAndGet()
         gate.arrived.countDown()
         if (!gate.released.await(20, TimeUnit.SECONDS)) {
@@ -178,7 +178,7 @@ internal class WebDavUiTimingDeviceFixtures private constructor(private val owne
             """<d:multistatus xmlns:d="DAV:"><d:response><d:href>${request.url.encodedPath}/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>""",
           ).build()
         } else {
-          MockResponse.Builder().code(403).build()
+          MockResponse.Builder().code(401).build()
         }
       }
     }

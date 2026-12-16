@@ -136,11 +136,7 @@ private fun WebDavBrowseView(
       viewState.error != null -> {
         Column(Modifier.padding(contentPadding).padding(24.dp)) {
           Text(
-            if (viewState.error == WebDavBrowseError.Auth) {
-              stringResource(StringsR.string.webdav_error_auth)
-            } else {
-              stringResource(StringsR.string.webdav_error)
-            },
+            stringResource(viewState.error.messageRes()),
           )
           TextButton(onClick = listener::retry) {
             Text(stringResource(StringsR.string.cloud_drive_retry))

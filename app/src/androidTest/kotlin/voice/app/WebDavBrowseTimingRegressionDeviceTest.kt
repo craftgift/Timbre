@@ -183,7 +183,7 @@ class WebDavBrowseTimingRegressionDeviceTest {
     fixture.invalidateOnlyThisServerListingCache()
     val parent = fixture.enqueue(
       fixture.subPath,
-      if (parentAuthFailure) 403 else 207,
+      if (parentAuthFailure) 401 else 207,
       entries = if (parentAuthFailure) emptyList() else fixture.subEntries(),
       hold = true,
     )

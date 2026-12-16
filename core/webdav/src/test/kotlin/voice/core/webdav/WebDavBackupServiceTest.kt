@@ -1142,6 +1142,19 @@ class WebDavBackupServiceTest {
   }
 
   @Test
+  fun `rejected upload keeps the previous backup and reports forbidden`() = runTest {
+    val draft = assertIs<WebDavBackupDraftResult.Ready>(service.prepare()).draft
+    files[backupPath] = "previous backup"
+    writeStatus = 403
+
+    val failure = assertIs<WebDavBackupResult.Failure>(service.upload(draft, null))
+
+    assertEquals(403, failure.httpStatus)
+    assertTrue(failure.reason.startsWith("Access denied"), failure.reason)
+    assertEquals("previous backup", files[backupPath])
+  }
+
+  @Test
   fun `network failure checking an existing automatic backup never overwrites it`() = runTest {
     val draft = assertIs<WebDavBackupDraftResult.Ready>(service.prepare()).draft
     files[backupPath] = "previous backup"

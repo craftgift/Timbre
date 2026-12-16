@@ -39,6 +39,9 @@ enum class WebDavBrowseError {
    *  decrypted after a reinstall, or the password changed on the server. */
   Auth,
 
+  /** The credentials work but the server refused access (403): permissions or quota. */
+  Forbidden,
+
   /** Anything else (server unreachable, malformed response, ...). */
   Generic,
 }
@@ -210,6 +213,8 @@ class WebDavBrowseViewModel(
         throw e
       } catch (_: WebDavException.Auth) {
         if (generation == loadGeneration) state.update { it.copy(loading = false, error = WebDavBrowseError.Auth) }
+      } catch (_: WebDavException.Forbidden) {
+        if (generation == loadGeneration) state.update { it.copy(loading = false, error = WebDavBrowseError.Forbidden) }
       } catch (_: Exception) {
         if (generation == loadGeneration) state.update { it.copy(loading = false, error = WebDavBrowseError.Generic) }
       }

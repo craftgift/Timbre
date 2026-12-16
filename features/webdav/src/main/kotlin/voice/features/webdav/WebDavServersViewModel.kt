@@ -27,6 +27,7 @@ enum class WebDavTestOutcome {
   Success,
   RangeMissing,
   AuthError,
+  Forbidden,
   CertificateError,
   NetworkError,
   InvalidAddress,
@@ -217,6 +218,7 @@ class WebDavServersViewModel(
         when (result) {
           is WebDavProbeResult.Success -> if (result.rangeSupported) WebDavTestOutcome.Success else WebDavTestOutcome.RangeMissing
           WebDavProbeResult.AuthError -> WebDavTestOutcome.AuthError
+          WebDavProbeResult.Forbidden -> WebDavTestOutcome.Forbidden
           WebDavProbeResult.CertificateError -> WebDavTestOutcome.CertificateError
           WebDavProbeResult.NetworkError -> WebDavTestOutcome.NetworkError
           is WebDavProbeResult.Other -> WebDavTestOutcome.InvalidAddress

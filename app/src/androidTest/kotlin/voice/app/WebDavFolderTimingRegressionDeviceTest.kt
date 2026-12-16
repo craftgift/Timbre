@@ -117,7 +117,7 @@ class WebDavFolderTimingRegressionDeviceTest {
 
   @Test
   fun ui07_failedChildAuthCannotBeSubmitted() {
-    assertFailedChild(status = 403)
+    assertFailedChild(status = 401)
   }
 
   @Test
@@ -191,11 +191,11 @@ class WebDavFolderTimingRegressionDeviceTest {
     val state = fixture.state()
     assertFalse(state.loading)
     assertEquals(fixture.rootUrl, state.path, "Failed child keeps the last verified root in state")
-    assertEquals(if (status == 403) WebDavBrowseError.Auth else WebDavBrowseError.Generic, state.error)
+    assertEquals(if (status == 401) WebDavBrowseError.Auth else WebDavBrowseError.Generic, state.error)
     val _ = compose.onNodeWithText(
       text(
         if (status ==
-          403
+          401
         ) {
           StringsR.string.webdav_error_auth
         } else {

@@ -308,6 +308,7 @@ private fun WebDavTestOutcome.messageRes(): Int {
     WebDavTestOutcome.Success -> StringsR.string.webdav_test_ok
     WebDavTestOutcome.RangeMissing -> StringsR.string.webdav_test_range_missing
     WebDavTestOutcome.AuthError -> StringsR.string.webdav_test_auth_failed
+    WebDavTestOutcome.Forbidden -> StringsR.string.webdav_test_forbidden
     WebDavTestOutcome.CertificateError -> StringsR.string.webdav_test_cert_failed
     WebDavTestOutcome.NetworkError -> StringsR.string.webdav_test_network_failed
     WebDavTestOutcome.InvalidAddress -> StringsR.string.webdav_test_invalid_address

@@ -592,6 +592,15 @@ class WebDavClientTest {
       client.put(newServer(), "secret", server.url("/dav/x").toString(), ByteArray(0), "application/json")
     }
     assertEquals(expected = 507, actual = http.code)
+
+    server.enqueue(
+      MockResponse.Builder()
+        .code(403)
+        .build(),
+    )
+    assertFailsWith<WebDavException.Forbidden> {
+      client.put(newServer(), "secret", server.url("/dav/x").toString(), ByteArray(0), "application/json")
+    }
   }
 
   @Test
@@ -620,13 +629,39 @@ class WebDavClientTest {
   fun getBytesMapsAuthFailures() = runTest {
     server.enqueue(
       MockResponse.Builder()
-        .code(403)
+        .code(401)
         .build(),
     )
 
     assertFailsWith<WebDavException.Auth> {
       client.getBytes(newServer(), "wrong", server.url("/dav/x").toString())
     }
+  }
+
+  @Test
+  fun getBytesMapsForbiddenSeparately() = runTest {
+    server.enqueue(
+      MockResponse.Builder()
+        .code(403)
+        .build(),
+    )
+
+    assertFailsWith<WebDavException.Forbidden> {
+      client.getBytes(newServer(), "secret", server.url("/dav/x").toString())
+    }
+  }
+
+  @Test
+  fun probeReportsForbiddenSeparately() = runTest {
+    server.enqueue(
+      MockResponse.Builder()
+        .code(403)
+        .build(),
+    )
+
+    val result = client.probe(newServer(), "secret", url = server.url("/dav").toString())
+
+    assertEquals(expected = WebDavProbeResult.Forbidden, actual = result)
   }
 
   private fun propfindBody(): String {

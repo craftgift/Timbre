@@ -129,12 +129,7 @@ private fun WebDavBackupFolderView(
       }
       viewState.error != null -> {
         Column(modifier = Modifier.padding(contentPadding).padding(24.dp)) {
-          val message = if (viewState.error == WebDavBrowseError.Auth) {
-            stringResource(StringsR.string.webdav_error_auth)
-          } else {
-            stringResource(StringsR.string.webdav_error)
-          }
-          Text(text = message)
+          Text(text = stringResource(viewState.error.messageRes()))
           // Retrying at the root is the only way out: up() is a no-op there.
           TextButton(
             onClick = { listener.load(viewState.path.ifBlank { viewState.rootUrl }) },

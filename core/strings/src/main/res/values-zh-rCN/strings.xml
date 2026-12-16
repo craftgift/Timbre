@@ -329,7 +329,7 @@
     <string name="settings_webdav_backup_empty_shelf">书架是空的，没有可备份的内容</string>
     <string name="settings_webdav_backup_books_loading">还有 %1$d 本书没导入完成，请等导入结束后再备份</string>
     <string name="settings_webdav_restore_no_file">服务器上没有找到备份文件</string>
-    <string name="webdav_backup_folder_not_writable">该目录不允许写入，请改选服务器下的子目录（不要选根目录）。</string>
+    <string name="webdav_backup_folder_not_writable">服务器拒绝写入：请检查目录写权限、网盘流量或请求频率限制；若选的是服务器根目录，请改选子目录。</string>
     <string name="webdav_backup_folder_root_hint">服务器根目录可能不允许写入；备份失败时请改选子目录。</string>
     <string name="settings_webdav_backup_failed">失败：%1$s</string>
     <string name="webdav_backup_folder_not_set">未设置，请先选择目录</string>
@@ -493,6 +493,7 @@
     <string name="webdav_test_ok">连接成功，支持在线播放</string>
     <string name="webdav_test_range_missing">已连接，但服务器不支持 Range 断点请求，在线播放可能不流畅</string>
     <string name="webdav_test_auth_failed">认证失败，请检查用户名和密码</string>
+    <string name="webdav_test_forbidden">服务器拒绝访问，请检查账号权限、网盘流量或请求频率限制</string>
     <string name="webdav_test_cert_failed">证书校验失败。若为自签名证书，请开启「信任所有证书」</string>
     <string name="webdav_test_network_failed">无法连接服务器，请检查网络与地址</string>
     <string name="webdav_test_invalid_address">地址无效，必须以 http:// 或 https:// 开头</string>
@@ -500,6 +501,7 @@
     <string name="webdav_empty">还没有服务器。添加你的 NAS，即可在线听书、不占用手机空间。</string>
     <string name="webdav_error">出错了</string>
     <string name="webdav_error_auth">密码验证失败：若重装过应用，请编辑服务器重新输入密码</string>
+    <string name="webdav_error_forbidden">服务器拒绝访问：请检查账号密码、目录权限、网盘流量或请求频率限制</string>
     <string name="webdav_password_reentry">需要重新输入密码</string>
     <string name="webdav_browse">浏览并添加</string>
     <string name="webdav_browse_up">上一级</string>

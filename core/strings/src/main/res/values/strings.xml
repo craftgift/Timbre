@@ -468,7 +468,7 @@
     <string name="settings_webdav_backup_empty_shelf">The shelf is empty, nothing to back up</string>
     <string name="settings_webdav_backup_books_loading">Still importing (%1$d). Back up once the import finishes.</string>
     <string name="settings_webdav_restore_no_file">No backup found on the server</string>
-    <string name="webdav_backup_folder_not_writable">this folder does not allow writing. Pick a subfolder of the server instead of its root.</string>
+    <string name="webdav_backup_folder_not_writable">The server rejected the write. Check folder write access, storage quota or request limits; if you picked the server root, choose a subfolder.</string>
     <string name="webdav_backup_folder_root_hint">The server root may not accept writes. Pick a subfolder if the backup fails.</string>
     <string name="settings_webdav_backup_failed">Failed: %1$s</string>
     <string name="webdav_backup_folder_not_set">Not set, pick a folder first</string>
@@ -632,6 +632,7 @@
     <string name="webdav_test_ok">Connection successful, streaming supported</string>
     <string name="webdav_test_range_missing">Connected, but the server does not support range requests. Streaming will not work reliably.</string>
     <string name="webdav_test_auth_failed">Authentication failed. Check username and password.</string>
+    <string name="webdav_test_forbidden">The server refused access. Check account permissions, storage quota or request limits.</string>
     <string name="webdav_test_cert_failed">Certificate error. Enable "Trust all certificates" for self-signed certificates.</string>
     <string name="webdav_test_network_failed">Could not reach the server. Check the network and the address.</string>
     <string name="webdav_test_invalid_address">Invalid address. It must start with http:// or https://</string>
@@ -640,6 +641,7 @@
     <string name="webdav_error">Something went wrong</string>
     <!-- The stored password could not be used, e.g. after a reinstall. -->
     <string name="webdav_error_auth">Authentication failed. If the app was reinstalled, edit the server and re-enter the password.</string>
+    <string name="webdav_error_forbidden">The server refused access. Check credentials, folder permissions, storage quota or request limits.</string>
     <!-- Badge under a server whose stored password cannot be decrypted. -->
     <string name="webdav_password_reentry">Re-enter the password</string>
     <string name="webdav_browse">Browse and add books</string>

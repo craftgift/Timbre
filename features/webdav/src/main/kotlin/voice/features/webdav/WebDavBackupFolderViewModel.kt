@@ -193,6 +193,8 @@ class WebDavBackupFolderViewModel(
         throw e
       } catch (_: WebDavException.Auth) {
         if (generation == requestGeneration) state.update { it.copy(loading = false, error = WebDavBrowseError.Auth) }
+      } catch (_: WebDavException.Forbidden) {
+        if (generation == requestGeneration) state.update { it.copy(loading = false, error = WebDavBrowseError.Forbidden) }
       } catch (_: Exception) {
         if (generation == requestGeneration) state.update { it.copy(loading = false, error = WebDavBrowseError.Generic) }
       }
@@ -230,6 +232,8 @@ class WebDavBackupFolderViewModel(
         throw e
       } catch (_: WebDavException.Auth) {
         if (generation == requestGeneration) state.update { it.copy(saving = false, error = WebDavBrowseError.Auth) }
+      } catch (_: WebDavException.Forbidden) {
+        if (generation == requestGeneration) state.update { it.copy(saving = false, error = WebDavBrowseError.Forbidden) }
       } catch (_: Exception) {
         if (generation == requestGeneration) state.update { it.copy(saving = false, error = WebDavBrowseError.Generic) }
       }

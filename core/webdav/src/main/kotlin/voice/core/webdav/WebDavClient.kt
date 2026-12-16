@@ -48,6 +48,9 @@ public sealed class WebDavProbeResult {
 
   public data object AuthError : WebDavProbeResult()
 
+  /** Credentials were accepted or absent but the server refused access (403). */
+  public data object Forbidden : WebDavProbeResult()
+
   public data object CertificateError : WebDavProbeResult()
 
   public data object NetworkError : WebDavProbeResult()
@@ -252,7 +255,8 @@ public class WebDavClient {
       backupClientFor(server, password).await(builder.build()).use { response ->
         when (response.code) {
           200, 204, 404 -> Unit
-          401, 403 -> throw WebDavException.Auth(url)
+          401 -> throw WebDavException.Auth(url)
+          403 -> throw WebDavException.Forbidden(url)
           else -> throw WebDavException.Http(response.code, url)
         }
       }
@@ -308,7 +312,8 @@ public class WebDavClient {
       if (createOnly && response.code == 403) throw DavSaveException(DavSaveException.Reason.WRITE_DENIED)
       when (response.code) {
         in 200..299 -> Unit
-        401, 403 -> throw WebDavException.Auth(url)
+        401 -> throw WebDavException.Auth(url)
+        403 -> throw WebDavException.Forbidden(url)
         else -> throw WebDavException.Http(response.code, url)
       }
     }
@@ -397,7 +402,8 @@ public class WebDavClient {
         if (saving && response.code == 403) throw DavSaveException(DavSaveException.Reason.WRITE_DENIED)
         when (response.code) {
           200, 201, 204 -> committed = true
-          401, 403 -> throw WebDavException.Auth(url)
+          401 -> throw WebDavException.Auth(url)
+          403 -> throw WebDavException.Forbidden(url)
           405, 501 -> {
             if (saving) throw WebDavException.Http(response.code, url)
             throw IOException("The backup server does not support WebDAV MOVE. The existing backup was kept.")
@@ -558,7 +564,8 @@ public class WebDavClient {
           }
         }
         404 -> null
-        401, 403 -> throw WebDavException.Auth(url)
+        401 -> throw WebDavException.Auth(url)
+        403 -> throw WebDavException.Forbidden(url)
         else -> throw WebDavException.Http(response.code, url)
       }
     }
@@ -580,6 +587,8 @@ public class WebDavClient {
       WebDavProbeResult.Success(rangeSupported)
     } catch (e: WebDavException.Auth) {
       WebDavProbeResult.AuthError
+    } catch (e: WebDavException.Forbidden) {
+      WebDavProbeResult.Forbidden
     } catch (e: WebDavException.NotFound) {
       WebDavProbeResult.Other("404 $url")
     } catch (e: WebDavException) {
@@ -698,7 +707,8 @@ public class WebDavClient {
             allowUnnamedRoot = backup && depth == 0,
           )
         }
-        401, 403 -> throw WebDavException.Auth(url)
+        401 -> throw WebDavException.Auth(url)
+        403 -> throw WebDavException.Forbidden(url)
         404 -> throw WebDavException.NotFound(url)
         else -> throw WebDavException.Http(response.code, url)
       }

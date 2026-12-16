@@ -607,6 +607,9 @@ public class WebDavBackupService(
       )
     } catch (e: CancellationException) {
       throw e
+    } catch (e: WebDavException.Forbidden) {
+      Logger.w(e, "WebDAV backup access denied")
+      WebDavBackupResult.Failure(e.describe(), httpStatus = 403)
     } catch (e: WebDavException.Http) {
       Logger.w(e, "WebDAV backup failed")
       WebDavBackupResult.Failure(e.describe(), httpStatus = e.code)
