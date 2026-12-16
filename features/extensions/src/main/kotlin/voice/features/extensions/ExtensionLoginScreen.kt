@@ -136,12 +136,6 @@ fun ExtensionLoginScreen(
                   url: String?,
                 ) {
                   loading = false
-                  // The mobile site floats an "open in the app" banner over the
-                  // real submit button, so a tap meant for "log in" lands on the
-                  // banner and only shows "loading…". The banner is an app-install
-                  // ad that has no meaning inside our own app; hide it. Matching is
-                  // by its own label, so nothing else on the page is touched.
-                  view.evaluateJavascript(HIDE_IN_APP_BANNER_JS, null)
                   // Session cookies live in the WebView until flushed; the login
                   // button reads them right after the page settles.
                   CookieManager.getInstance().flush()
@@ -218,32 +212,6 @@ fun ExtensionLoginScreen(
 
 private const val DESKTOP_USER_AGENT: String =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-
-/**
- * Removes the "喜马拉雅APP授权登录" style banner some mobile login pages float
- * above the real submit button. It is matched by its own label and only the
- * nearest positioned ancestor is hidden, so a page without such a banner is
- * left untouched.
- */
-private const val HIDE_IN_APP_BANNER_JS: String = """
-(function () {
-  try {
-    var nodes = document.querySelectorAll('div,a,button,span,section');
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      var text = (el.textContent || '').replace(/\s+/g, '');
-      if (text.length > 40 || text.indexOf('APP授权登录') === -1) continue;
-      var box = el;
-      for (var d = 0; d < 4 && box.parentElement; d++) {
-        var position = getComputedStyle(box).position;
-        if (position === 'fixed' || position === 'absolute') break;
-        box = box.parentElement;
-      }
-      box.style.setProperty('display', 'none', 'important');
-    }
-  } catch (e) {}
-})();
-"""
 
 /**
  * A plain Chrome-for-Android UA. The WebView default already looks mobile, but

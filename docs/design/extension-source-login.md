@@ -339,7 +339,7 @@ P0–P2 合计约 **4–5 天**，可三批独立合并，任一批不通过都�
 | android | `ExtensionSessionStore.kt`（新） | Cookie/Pref/账号同存，内存镜像 + 150ms 防抖；**Set-Cookie 自解析，绕开 okhttp 的 public-suffix 资源** |
 | android | `ExtensionAuthService.kt`（新） | profile / completeLogin / logout |
 | android | `ExtensionEngineProvider.kt` | 每源一个 jar + hooks（唯一必改点） |
-| ui | `ExtensionLoginScreen.kt` / `ExtensionLoginViewModel.kt`（新） | WebView 登录页、手机版/电脑版切换、隐藏「APP 授权登录」浮层 |
+| ui | `ExtensionLoginScreen.kt` / `ExtensionLoginViewModel.kt`（新） | 通用 WebView 登录页（登录 URL / 桌面版页面切换，不针对具体站点注入脚本） |
 | ui | `ExtensionsScreen.kt` / `ExtensionsViewModel.kt` | 源行「登录 / 已登录 昵称」；**仅 `capabilities` 含 `login` 或已有会话时显示** |
 | nav | `Destination.kt` | `ExtensionLogin(sourceId, origin)` |
 

@@ -132,8 +132,8 @@ class ExtensionLoginViewModel(
 
   /**
    * QuickJS wraps script errors with an `Error:` prefix and a `at checkLogin
-   * (xm.js:12:56)` tail. The source author's own sentence is the only part a
-   * user can act on, so everything else is stripped here.
+   * (source.js:12:56)` tail. The source author's own sentence is the only part
+   * a user can act on, so everything else is stripped here.
    */
   private fun Exception.loginMessage(): String {
     val text = message.orEmpty()
