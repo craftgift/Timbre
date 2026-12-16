@@ -22,7 +22,7 @@ internal fun restoreBlockerDestination(
     val webDav = state.origin as? BackupBookOrigin.WebDav
     val serverId = webDav?.serverId
     if (webDav != null && serverId != null) {
-      Destination.WebDavBrowse(serverId, origin, webDav.folderUrl)
+      Destination.WebDavBrowse(serverId, webDav.folderUrl)
     } else {
       // No configured server owns the id, so the folder has to be picked again.
       Destination.WebDavImport(origin)

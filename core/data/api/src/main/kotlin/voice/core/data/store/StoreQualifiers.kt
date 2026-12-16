@@ -3,9 +3,6 @@ package voice.core.data.store
 import dev.zacsweers.metro.Qualifier
 
 @Qualifier
-public annotation class OnboardingCompletedStore
-
-@Qualifier
 public annotation class CurrentBookStore
 
 /** 每本书各自的播放模式（bookId → PlaybackMode.ordinal），互不影响。 */
@@ -84,3 +81,11 @@ public annotation class NotificationChapterButtonsStore
  */
 @Qualifier
 public annotation class PlayButtonLongPressHintStore
+
+/**
+ * The package install stamp (lastUpdateTime) whose What's New pages were already
+ * seen, so they open after every install or update, even when the version name
+ * stays the same.
+ */
+@Qualifier
+public annotation class WhatsNewSeenInstallStore

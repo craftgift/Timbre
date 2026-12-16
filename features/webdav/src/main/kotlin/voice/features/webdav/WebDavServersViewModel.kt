@@ -274,7 +274,7 @@ class WebDavServersViewModel(
   }
 
   fun browse(server: WebDavServer) {
-    navigator.goTo(Destination.WebDavBrowse(server.id, origin))
+    navigator.goTo(Destination.WebDavBrowse(server.id))
   }
 
   fun back() {

@@ -198,9 +198,13 @@ public interface StoreModule {
 
   @Provides
   @SingleIn(AppScope::class)
-  @OnboardingCompletedStore
-  private fun onboardingCompleted(factory: VoiceDataStoreFactory): DataStore<Boolean> {
-    return factory.boolean("onboardingCompleted", defaultValue = false)
+  @WhatsNewSeenInstallStore
+  private fun whatsNewSeenInstall(factory: VoiceDataStoreFactory): DataStore<Long> {
+    return factory.create(
+      serializer = Long.serializer(),
+      fileName = "whatsNewSeenInstall",
+      defaultValue = 0L,
+    )
   }
 
   @Provides

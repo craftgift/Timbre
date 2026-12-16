@@ -837,7 +837,7 @@ class BookOverviewViewModelTest {
       assertEquals(source.displayName, mapping.entry.name)
       assertTrue(state.showSearchIcon)
       viewModel.onCloudMappingClick(mapping)
-      verify { navigator.goTo(voice.navigation.Destination.WebDavBrowse("server", voice.navigation.Origin.Default, source.url)) }
+      verify { navigator.goTo(voice.navigation.Destination.WebDavBrowse("server", source.url)) }
       viewModel.removeCloudMapping(mapping)
       var removed = awaitItem()
       while (removed.cloudMappings.isNotEmpty()) removed = awaitItem()
@@ -872,7 +872,7 @@ class BookOverviewViewModelTest {
       } while (results.filter != BookSearchFilter.Online("source") || results.cloudFolders.isNotEmpty())
       assertTrue(results.cloudFolders.isEmpty())
       viewModel.onSearchCloudFolderClick(folder)
-      verify { navigator.goTo(voice.navigation.Destination.WebDavBrowse("server", voice.navigation.Origin.Default, source.url)) }
+      verify { navigator.goTo(voice.navigation.Destination.WebDavBrowse("server", source.url)) }
       cancelAndIgnoreRemainingEvents()
     }
   }

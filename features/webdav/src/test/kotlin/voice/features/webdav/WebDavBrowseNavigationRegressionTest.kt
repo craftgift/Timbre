@@ -25,7 +25,6 @@ import voice.core.webdav.WebDavPlayback
 import voice.core.webdav.WebDavResource
 import voice.core.webdav.WebDavServer
 import voice.navigation.Navigator
-import voice.navigation.Origin
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -293,7 +292,6 @@ class WebDavBrowseNavigationRegressionTest {
       dispatcherProvider = DispatcherProvider(dispatcher, dispatcher, dispatcher),
       navigator = navigator,
       serverId = SERVER_ID,
-      origin = Origin.Default,
     ).apply { if (autoStart) start(folderUrl) }
   }
 

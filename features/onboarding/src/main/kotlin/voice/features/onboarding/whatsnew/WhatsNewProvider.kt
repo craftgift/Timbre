@@ -1,4 +1,4 @@
-package voice.features.onboarding.explanation
+package voice.features.onboarding.whatsnew
 
 import androidx.navigation3.runtime.NavEntry
 import dev.zacsweers.metro.AppScope
@@ -9,15 +9,15 @@ import voice.navigation.Destination
 import voice.navigation.NavEntryProvider
 
 @ContributesTo(AppScope::class)
-interface OnboardingExplanationProvider {
+interface WhatsNewProvider {
 
-  val onboardingExplanationViewModel: OnboardingExplanationViewModel
+  val whatsNewViewModel: WhatsNewViewModel
 
   @Provides
   @IntoSet
-  fun onboardingExplanationNavEntryProvider(): NavEntryProvider<*> = NavEntryProvider<Destination.OnboardingExplanation> { key ->
+  fun whatsNewNavEntryProvider(): NavEntryProvider<*> = NavEntryProvider<Destination.WhatsNew> { key ->
     NavEntry(key) {
-      OnboardingExplanation()
+      WhatsNew()
     }
   }
 }

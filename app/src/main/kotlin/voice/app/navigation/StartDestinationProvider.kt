@@ -5,10 +5,10 @@ import androidx.datastore.core.DataStore
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.flow.first
 import voice.app.MainActivity
+import voice.core.common.AppInfoProvider
 import voice.core.data.BookId
-import voice.core.data.folders.AudiobookFolders
 import voice.core.data.store.CurrentBookStore
-import voice.core.data.store.OnboardingCompletedStore
+import voice.core.data.store.WhatsNewSeenInstallStore
 import voice.navigation.Destination
 
 /**
@@ -23,18 +23,14 @@ data class StartDestination(
 
 @Inject
 class StartDestinationProvider(
-  @OnboardingCompletedStore
-  private val onboardingCompletedStore: DataStore<Boolean>,
-  private val audiobookFolders: AudiobookFolders,
   @CurrentBookStore
   private val currentBookStore: DataStore<BookId?>,
+  @WhatsNewSeenInstallStore
+  private val whatsNewSeenInstallStore: DataStore<Long>,
+  private val appInfoProvider: AppInfoProvider,
 ) {
 
   suspend operator fun invoke(intent: Intent): StartDestination {
-    if (showOnboarding()) {
-      return StartDestination(listOf(Destination.OnboardingWelcome))
-    }
-
     val goToBook = intent.getBooleanExtra(MainActivity.NI_GO_TO_BOOK, false)
     if (goToBook) {
       val bookId = currentBookStore.data.first()
@@ -52,14 +48,11 @@ class StartDestinationProvider(
         )
       }
     }
-    return StartDestination(listOf(Destination.BookOverview))
-  }
 
-  private suspend fun showOnboarding(): Boolean {
-    return when {
-      onboardingCompletedStore.data.first() -> false
-      audiobookFolders.hasAnyFolders() -> false
-      else -> true
+    if (whatsNewSeenInstallStore.data.first() != appInfoProvider.installStamp) {
+      return StartDestination(listOf(Destination.WhatsNew))
     }
+
+    return StartDestination(listOf(Destination.BookOverview))
   }
 }

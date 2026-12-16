@@ -249,14 +249,6 @@ private fun ExtensionsView(
           Text(stringResource(StringsR.string.extensions_import_url))
         }
       }
-      if (viewState.packages.isEmpty()) {
-        item {
-          Text(
-            modifier = Modifier.padding(24.dp),
-            text = stringResource(StringsR.string.extensions_empty),
-          )
-        }
-      }
       items(rows, key = { it.key }) { row ->
         val dragging = draggingKey == row.key
         // A dragged row already follows the finger through graphicsLayer; if
@@ -443,7 +435,20 @@ private fun ExtensionsUrlDialog(
 ) {
   AlertDialog(
     onDismissRequest = listener::dismissUrlDialog,
-    title = { Text(stringResource(StringsR.string.extensions_import_url)) },
+    title = {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          modifier = Modifier.weight(1f),
+          text = stringResource(StringsR.string.extensions_import_url),
+        )
+        TextButton(onClick = listener::openSourceUrl) {
+          Text(stringResource(StringsR.string.extensions_get_source))
+        }
+      }
+    },
     text = {
       Column {
         OutlinedTextField(

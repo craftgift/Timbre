@@ -22,7 +22,6 @@ import org.junit.runner.RunWith
 import voice.core.ui.VoiceTheme
 import voice.features.webdav.WebDavBrowseError
 import voice.features.webdav.WebDavBrowseScreen
-import voice.navigation.Origin
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.assertEquals
@@ -49,7 +48,7 @@ class WebDavBrowseTimingRegressionDeviceTest {
     fixture = WebDavBrowseTimingDeviceFixtures.create(application)
     screenShown = true
     compose.setContent {
-      if (contentShown.value) VoiceTheme { WebDavBrowseScreen(fixture.serverId, Origin.Default) }
+      if (contentShown.value) VoiceTheme { WebDavBrowseScreen(fixture.serverId) }
     }
     awaitRequest(fixture.initialRoot)
     fixture.initialRoot.release()

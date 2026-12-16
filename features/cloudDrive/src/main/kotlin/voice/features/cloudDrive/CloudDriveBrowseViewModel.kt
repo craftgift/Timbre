@@ -149,7 +149,7 @@ class CloudDriveBrowseViewModel(
       try {
         library.mapFolder(accountId, folder)
         ensureCurrent(current)
-        navigator.setRoot(if (origin == Origin.Onboarding) Destination.OnboardingCompletion else Destination.BookOverview)
+        navigator.setRoot(Destination.BookOverview)
       } catch (error: CancellationException) {
         throw error
       } catch (error: Exception) {

@@ -46,7 +46,6 @@
         <item quantity="other">%d 秒</item>
     </plurals>
     <string name="folder.add.title.default">往书架添加有声书</string>
-    <string name="folder.add.title.onboarding">添加你的第一本有声书</string>
     <string name="folder.add.type.subtitle">导入书源在线听书，或连接 WebDAV 服务器。本地文件夹稍后在书架右下角“＋”里导入。</string>
     <string name="library.category.completed.title">已结束播放</string>
     <string name="library.category.current.title">正在播放中</string>
@@ -69,11 +68,7 @@
     <string name="library.storage_permission_bug.title">需要权限</string>
     <string name="media_session.library.recent">最近</string>
     <string name="media_session.library.root">所有有声书</string>
-    <string name="onboarding.completion.subtitle">您的第一本有声书已准备好播放。与 Timbre 一起享受您的旅程！</string>
-    <string name="onboarding.explanation.subtitle">每添加一个文件夹，它就会成为您专属书架上的一本书，里面的音频即章节。</string>
-    <string name="onboarding.explanation.title">您的图书馆，您的风格</string>
-    <string name="onboarding.welcome.subtitle">你的个人口袋有声读物播放器。现在来进行配置吧。</string>
-    <string name="onboarding.welcome.title">欢迎使用 Timbre！</string>
+    <string name="onboarding.whats_new.start">开始使用</string>
     <string name="playback.action.fast_forward">快进</string>
     <string name="playback.action.next_chapter">下一集</string>
     <string name="playback.action.previous_chapter">上一集</string>
@@ -252,14 +247,6 @@
     <plurals name="duration.minutes">
         <item quantity="other">%d 分钟</item>
     </plurals>
-    <string name="onboarding.action.next">下一步</string>
-    <string name="onboarding.analytics_consent.action.disable">不使用统计并继续</string>
-    <string name="onboarding.analytics_consent.action.enable">允许统计并继续</string>
-    <string name="onboarding.analytics_consent.action.privacy_policy">隐私政策</string>
-    <string name="onboarding.analytics_consent.description">允许我们收集匿名使用数据，帮助改进应用。你可以随时在设置中更改。</string>
-    <string name="onboarding.analytics_consent.title">帮助改进 Timbre</string>
-    <string name="onboarding.completion.action.start_listening">开始听书</string>
-    <string name="onboarding.completion.title">一切就绪！</string>
     <string name="playback.chapter.current.content_description">当前章节</string>
     <string name="review.feedback.action.cancel">取消</string>
     <string name="review.feedback.action.send">发送反馈</string>
@@ -529,7 +516,7 @@
     <string name="extensions_import_url_summary">下载并安装网络上的 .jdr 扩展包</string>
     <string name="extensions_import_url_hint">https://example.com/source.jdr</string>
     <string name="extensions_import">导入</string>
-    <string name="extensions_empty">尚未安装接口源。导入 .jdr 扩展包即可在搜索中使用本地接口源。</string>
+    <string name="extensions_get_source">获取接口源</string>
     <string name="extensions_package_version">版本 %1$s</string>
     <string name="extensions_package_author">作者：%1$s</string>
     <string name="extensions_uninstall">卸载扩展包</string>

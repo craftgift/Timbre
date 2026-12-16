@@ -2,6 +2,7 @@ plugins {
   id("voice.library")
   id("voice.compose")
   alias(libs.plugins.metro)
+  alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -16,6 +17,8 @@ dependencies {
   implementation(projects.core.strings)
   implementation(projects.core.ui)
 
-  implementation(libs.coil)
-  implementation(libs.androidxCore)
+  implementation(libs.serialization.json)
+
+  testImplementation(libs.compose.ui.testJunit)
+  debugImplementation(libs.compose.ui.testManifest)
 }

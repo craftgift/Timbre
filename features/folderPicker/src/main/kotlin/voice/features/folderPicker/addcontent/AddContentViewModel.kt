@@ -16,7 +16,6 @@ import voice.core.extension.ExtensionInstallException
 import voice.core.extension.ExtensionManager
 import voice.core.logging.api.Logger
 import voice.navigation.Destination
-import voice.navigation.Destination.OnboardingCompletion
 import voice.navigation.Navigator
 import voice.navigation.Origin
 
@@ -82,14 +81,7 @@ class AddContentViewModel(
   private fun navigateAfterAdd() {
     if (!attached) return
     stop()
-    when (origin) {
-      Origin.Default -> {
-        navigator.setRoot(Destination.BookOverview)
-      }
-      Origin.Onboarding -> {
-        navigator.goTo(OnboardingCompletion)
-      }
-    }
+    navigator.setRoot(Destination.BookOverview)
   }
 
   internal fun openWebDav() {

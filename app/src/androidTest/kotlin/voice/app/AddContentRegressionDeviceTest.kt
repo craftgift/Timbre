@@ -54,7 +54,7 @@ class AddContentRegressionDeviceTest {
   }
 
   @Test
-  fun SET02_backSuppressesLateOnboardingCompletionNavigation() = runBlocking {
+  fun SET02_backSuppressesLateOnboardingImportRootReplacement() = runBlocking {
     scenario(Origin.Onboarding, leaveBeforeCompletion = false)
     scenario(Origin.Onboarding, leaveBeforeCompletion = true)
   }
@@ -116,10 +116,7 @@ class AddContentRegressionDeviceTest {
           yield()
         }
         val installed = fixture.manager.installed().map { it.manifest.id }
-        val expected = when (origin) {
-          Origin.Default -> NavigationCommand.SetRoot(Destination.BookOverview)
-          Origin.Onboarding -> NavigationCommand.GoTo(Destination.OnboardingCompletion)
-        }
+        val expected = NavigationCommand.SetRoot(Destination.BookOverview)
         val outcome = commands.toList()
         record(case, origin, leaveBeforeCompletion, installed, outcome, expired.get())
         fixture.record("before-assert", "installed=$installed; commands=$outcome; gateExpired=${expired.get()}")

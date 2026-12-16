@@ -36,7 +36,6 @@ import voice.core.ui.icons.VoiceIcons
 import voice.core.webdav.decodeWebDavPathSegment
 import voice.navigation.Destination
 import voice.navigation.NavEntryProvider
-import voice.navigation.Origin
 import voice.core.strings.R as StringsR
 
 @ContributesTo(AppScope::class)
@@ -51,7 +50,7 @@ interface WebDavBrowseProvider {
   @IntoSet
   fun webDavBrowseNavEntryProvider(): NavEntryProvider<*> = NavEntryProvider<Destination.WebDavBrowse> { key ->
     NavEntry(key) {
-      WebDavBrowseScreen(serverId = key.serverId, origin = key.origin, folderUrl = key.folderUrl)
+      WebDavBrowseScreen(serverId = key.serverId, folderUrl = key.folderUrl)
     }
   }
 }
@@ -59,13 +58,12 @@ interface WebDavBrowseProvider {
 @Composable
 fun WebDavBrowseScreen(
   serverId: String,
-  origin: Origin,
   folderUrl: String? = null,
 ) {
-  val viewModel = retain(serverId, origin.name, folderUrl) {
+  val viewModel = retain(serverId, folderUrl) {
     rootGraphAs<WebDavBrowseGraph>()
       .webDavBrowseViewModelFactory
-      .create(serverId, origin)
+      .create(serverId)
   }
   LaunchedEffect(viewModel, folderUrl) { viewModel.start(folderUrl) }
   val viewState = viewModel.viewState()

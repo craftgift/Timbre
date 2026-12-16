@@ -54,12 +54,9 @@ class AddContentImportRegressionTest {
       verify(exactly = 1) { navigator.goBack() }
       verify(exactly = 0) { navigator.setRoot(any()) }
       verify(exactly = 0) { navigator.goTo(any()) }
-    } else if (origin == Origin.Default) {
+    } else {
       verify(exactly = 1) { navigator.setRoot(Destination.BookOverview) }
       verify(exactly = 0) { navigator.goTo(any()) }
-    } else {
-      verify(exactly = 1) { navigator.goTo(Destination.OnboardingCompletion) }
-      verify(exactly = 0) { navigator.setRoot(any()) }
     }
   }
 

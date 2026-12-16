@@ -21,7 +21,7 @@ class RestoreBlockerDestinationTest {
     )
 
     assertEquals(
-      Destination.WebDavBrowse("server-1", origin, "https://nas.test/books/42"),
+      Destination.WebDavBrowse("server-1", "https://nas.test/books/42"),
       destination,
     )
   }

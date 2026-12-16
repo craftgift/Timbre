@@ -65,7 +65,7 @@ class WebDavSettingsViewModel(
       val servers = webDavLibrary.servers().first()
       when (servers.size) {
         0 -> navigator.goTo(Destination.WebDavServers(origin))
-        1 -> navigator.goTo(Destination.WebDavBrowse(servers.first().id, origin))
+        1 -> navigator.goTo(Destination.WebDavBrowse(servers.first().id))
         else -> serverPicker.value = servers
       }
     }
@@ -73,7 +73,7 @@ class WebDavSettingsViewModel(
 
   fun browseServer(serverId: String) {
     serverPicker.value = null
-    navigator.goTo(Destination.WebDavBrowse(serverId, origin))
+    navigator.goTo(Destination.WebDavBrowse(serverId))
   }
 
   fun dismissServerPicker() {

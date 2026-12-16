@@ -31,7 +31,6 @@ import voice.features.webdav.WebDavBrowseGraph
 import voice.features.webdav.WebDavBrowseViewModel
 import voice.features.webdav.WebDavBrowseViewState
 import voice.navigation.Navigator
-import voice.navigation.Origin
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -121,20 +120,17 @@ internal class WebDavBrowseTimingDeviceFixtures private constructor(private val 
     }
     initialRoot = enqueue(rootPath, 207, rootEntries(current = false), hold = true)
     constructingBrowser = true
-    val template = (field(isolated, "previousGraph") as WebDavBrowseGraph).webDavBrowseViewModelFactory.create(serverId, Origin.Default)
+    val template = (field(isolated, "previousGraph") as WebDavBrowseGraph).webDavBrowseViewModelFactory.create(serverId)
     val player = field(template, "player") as PlayerController
     job(template).cancel()
-    model = WebDavBrowseViewModel(library, isolated.playback, player, DispatcherProvider(), navigator, serverId, Origin.Default)
+    model = WebDavBrowseViewModel(library, isolated.playback, player, DispatcherProvider(), navigator, serverId)
     browserJob = job(model)
     constructingBrowser = false
     model.start(null)
     val bridge = object : AppGraph by (checkNotNull(parentGraph) as AppGraph), WebDavBrowseGraph {
       override val webDavBrowseViewModelFactory = object : WebDavBrowseViewModel.Factory {
-        override fun create(
-          serverId: String,
-          origin: Origin,
-        ): WebDavBrowseViewModel {
-          check(serverId == this@WebDavBrowseTimingDeviceFixtures.serverId && origin == Origin.Default)
+        override fun create(serverId: String): WebDavBrowseViewModel {
+          check(serverId == this@WebDavBrowseTimingDeviceFixtures.serverId)
           return model
         }
       }

@@ -99,6 +99,10 @@ class ExtensionsViewModel(
     navigator.goTo(Destination.ExtensionLogin(sourceId = sourceId, origin = origin))
   }
 
+  fun openSourceUrl() {
+    navigator.goTo(Destination.Website(SOURCE_URL))
+  }
+
   fun onLogoutClick(sourceId: String) {
     scope.launch {
       runCatching { authService.logout(sourceId) }
@@ -248,5 +252,9 @@ class ExtensionsViewModel(
   @AssistedFactory
   interface Factory {
     fun create(origin: Origin): ExtensionsViewModel
+  }
+
+  companion object {
+    const val SOURCE_URL = "https://pan.quark.cn/s/b7d1d2430fbc"
   }
 }

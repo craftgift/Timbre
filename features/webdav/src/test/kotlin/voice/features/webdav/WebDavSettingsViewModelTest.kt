@@ -58,7 +58,7 @@ class WebDavSettingsViewModelTest {
     model().openBookFolders()
     testScheduler.runCurrent()
 
-    verify(exactly = 1) { navigator.goTo(Destination.WebDavBrowse(server.id, Origin.Default)) }
+    verify(exactly = 1) { navigator.goTo(Destination.WebDavBrowse(server.id)) }
   }
 
   @Test
@@ -80,7 +80,7 @@ class WebDavSettingsViewModelTest {
       assertEquals(servers, awaitItem().serverPicker)
       viewModel.browseServer("other")
       assertNull(awaitItem().serverPicker)
-      verify(exactly = 1) { navigator.goTo(Destination.WebDavBrowse("other", Origin.Default)) }
+      verify(exactly = 1) { navigator.goTo(Destination.WebDavBrowse("other")) }
     }
   }
 

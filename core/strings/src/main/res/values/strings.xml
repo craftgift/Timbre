@@ -87,10 +87,8 @@
         <item quantity="one">%d second</item>
         <item quantity="other">%d seconds</item>
     </plurals>
-    <!-- Title for the folder picker during normal app use. -->
+    <!-- Title for the folder picker. -->
     <string name="folder.add.title.default">Add an audiobook to your shelf</string>
-    <!-- Title for the folder picker when adding the first audiobook during onboarding. -->
-    <string name="folder.add.title.onboarding">Add Your First Audiobook</string>
     <!-- Subtitle listing what this page actually offers. -->
     <string name="folder.add.type.subtitle">Import a book source or connect a WebDAV server. Local folders are imported later from the + button on your shelf.</string>
     <!-- Library category header for completed books. -->
@@ -132,32 +130,8 @@
     <string name="media_session.library.recent">Recent</string>
     <!-- Media browser root title for all audiobooks. -->
     <string name="media_session.library.root">All audiobooks</string>
-    <!-- Button label for advancing to the next onboarding step. -->
-    <string name="onboarding.action.next">Next</string>
-    <!-- Button label for continuing with analytics disabled. -->
-    <string name="onboarding.analytics_consent.action.disable">Continue without analytics</string>
-    <!-- Button label for continuing with analytics enabled. -->
-    <string name="onboarding.analytics_consent.action.enable">Continue with analytics</string>
-    <!-- Link label for opening the privacy policy from analytics consent. -->
-    <string name="onboarding.analytics_consent.action.privacy_policy">Privacy Policy</string>
-    <!-- Description for analytics consent during onboarding. -->
-    <string name="onboarding.analytics_consent.description">Allow us to collect anonymous usage data to help improve the app. You can change this later in settings.</string>
-    <!-- Title for analytics consent during onboarding. -->
-    <string name="onboarding.analytics_consent.title">Help improve Timbre</string>
-    <!-- Button label for leaving onboarding and starting playback. -->
-    <string name="onboarding.completion.action.start_listening">Start Listening</string>
-    <!-- Subtitle on the onboarding completion screen. -->
-    <string name="onboarding.completion.subtitle">Your first audiobook is ready to play. Enjoy your journey with Timbre!</string>
-    <!-- Title on the onboarding completion screen. -->
-    <string name="onboarding.completion.title">You\'re All Set!</string>
-    <!-- Subtitle explaining file and folder choices in onboarding. -->
-    <string name="onboarding.explanation.subtitle">Every folder you add becomes one book on your personal bookshelf, with its audio files as chapters.</string>
-    <!-- Title on the onboarding explanation screen. -->
-    <string name="onboarding.explanation.title">Your Library, Your Way</string>
-    <!-- Subtitle on the onboarding welcome screen. -->
-    <string name="onboarding.welcome.subtitle">Your personal pocket audiobook player. Let\'s get you set up.</string>
-    <!-- Title on the onboarding welcome screen. -->
-    <string name="onboarding.welcome.title">Welcome to Timbre!</string>
+    <!-- Button label on the last What's New page. -->
+    <string name="onboarding.whats_new.start">Get Started</string>
     <!-- Label for the playback action that skips forward. -->
     <string name="playback.action.fast_forward">Fast forward</string>
     <!-- Label for the media-notification button that jumps to the next chapter. -->
@@ -683,7 +657,7 @@
     <string name="extensions_import_url_summary">Download and install a .jdr package from a URL</string>
     <string name="extensions_import_url_hint">https://example.com/source.jdr</string>
     <string name="extensions_import">Import</string>
-    <string name="extensions_empty">No extension sources installed. Import a .jdr package to add local search sources.</string>
+    <string name="extensions_get_source">Get sources</string>
     <string name="extensions_package_version">Version %1$s</string>
     <string name="extensions_package_author">By %1$s</string>
     <string name="extensions_uninstall">Uninstall package</string>

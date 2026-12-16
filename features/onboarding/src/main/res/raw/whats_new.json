@@ -1,0 +1,73 @@
+{
+  "pages": [
+    {
+      "tag": "Music & radio",
+      "title": "Online sources can play music and radio now",
+      "lead": "Besides audiobooks, you can now import music sources and live radio.",
+      "items": [
+        {
+          "icon": "music",
+          "title": "Music sources",
+          "desc": "Chapters show the artist and a per-track cover; swipe left on the player to open lyrics."
+        },
+        {
+          "icon": "radio",
+          "title": "Live radio",
+          "desc": "Shows \"Live\", with no seek bar and no saved playback position."
+        },
+        {
+          "icon": "stream",
+          "title": "Load as you listen",
+          "desc": "A source does not have to return every chapter at once. The next batch loads when a track ends, so even a one-track list keeps playing. Sequential mode works best."
+        }
+      ],
+      "note": "The source SDK includes music, live, lyrics and stream samples to start from."
+    },
+    {
+      "tag": "Source login",
+      "title": "Online sources can sign in now",
+      "lead": "If a source needs an account, you can now open its sign-in page right inside the app.",
+      "items": [
+        {
+          "icon": "key",
+          "title": "Where to sign in",
+          "desc": "Settings → Sources; sources that support sign-in show a \"Sign in\" button."
+        },
+        {
+          "icon": "check",
+          "title": "After signing in",
+          "desc": "Switch between mobile and desktop pages. Search, chapters and playback then use your session automatically."
+        },
+        {
+          "icon": "shield",
+          "title": "Passwords stay out of the app",
+          "desc": "You sign in on the site's own page. The app only keeps the session cookie it is sent, per source and on this device."
+        }
+      ],
+      "note": "When signed out, chapters show the price of each episode."
+    },
+    {
+      "tag": "Player",
+      "title": "Save episodes to a folder",
+      "lead": "A folder button at the top right of the player saves the episode you are listening to.",
+      "items": [
+        {
+          "icon": "folder",
+          "title": "Tap and hold",
+          "desc": "Tap to save the current episode with its cover and lyrics. Hold to change the location: a folder on this device or a WebDAV directory."
+        },
+        {
+          "icon": "mode",
+          "title": "Playback mode",
+          "desc": "Switch between sequential, shuffle and repeat-all in the top bar. Each book keeps its own mode."
+        },
+        {
+          "icon": "widget",
+          "title": "Home screen widget",
+          "desc": "Its two side buttons are now previous and next chapter."
+        }
+      ],
+      "note": "Existing files are never overwritten, and failed saves say why."
+    }
+  ]
+}

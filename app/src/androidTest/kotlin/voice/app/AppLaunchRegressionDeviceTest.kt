@@ -29,7 +29,6 @@ import voice.core.data.repo.BookContentRepo
 import voice.core.data.repo.ChapterRepo
 import voice.core.data.store.AutoRewindAmountStore
 import voice.core.data.store.CurrentBookStore
-import voice.core.data.store.OnboardingCompletedStore
 import voice.core.playback.PlayerController
 import java.io.File
 import java.nio.ByteBuffer
@@ -48,7 +47,6 @@ class AppLaunchRegressionDeviceTest {
 
   @Inject lateinit var chapters: ChapterRepo
   @field:[Inject CurrentBookStore] lateinit var currentBook: DataStore<BookId?>
-  @field:[Inject OnboardingCompletedStore] lateinit var onboarding: DataStore<Boolean>
   @field:[Inject AutoRewindAmountStore] lateinit var rewind: DataStore<Int>
 
   @Test
@@ -56,7 +54,6 @@ class AppLaunchRegressionDeviceTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     assertEquals("app.timbre.audiobook.validation", context.packageName)
     rootGraphAs<TestGraph>().inject(this@AppLaunchRegressionDeviceTest)
-    onboarding.updateData { true }
     rewind.updateData { 0 }
     val id = BookId("audit-shortcut-${UUID.randomUUID()}")
     val file = File(context.filesDir, "audit-shortcut-${UUID.randomUUID()}.wav")

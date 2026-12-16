@@ -32,7 +32,6 @@ import voice.core.webdav.WebDavResource
 import voice.core.webdav.WebDavServer
 import voice.navigation.Destination
 import voice.navigation.Navigator
-import voice.navigation.Origin
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,7 +75,7 @@ class WebDavBrowseViewModelTest {
   fun `repeated mapping clicks and path changes are ignored during commit`() = runTest {
     val saved = CompletableDeferred<Unit>()
     coEvery { library.mapFolder(any(), any(), any()) } coAnswers { saved.await() }
-    val model = model(UnconfinedTestDispatcher(testScheduler), Origin.Onboarding)
+    val model = model(UnconfinedTestDispatcher(testScheduler))
     backgroundScope.launchMolecule(RecompositionMode.Immediate) { model.viewState() }.test {
       val _ = awaitState { !it.loading }
       model.mapFolder()
@@ -89,7 +88,7 @@ class WebDavBrowseViewModelTest {
       assertEquals(path, awaitState { !it.importing }.path)
       coVerify(exactly = 1) { library.mapFolder("nas", path, "History 中文") }
       coVerify(exactly = 1) { val _ = library.list(any(), any(), any()) }
-      verify(exactly = 1) { navigator.setRoot(Destination.OnboardingCompletion) }
+      verify(exactly = 1) { navigator.setRoot(Destination.BookOverview) }
     }
   }
 
@@ -321,7 +320,6 @@ class WebDavBrowseViewModelTest {
 
   private fun model(
     dispatcher: CoroutineDispatcher,
-    origin: Origin = Origin.Default,
     folderUrl: String? = null,
   ) = WebDavBrowseViewModel(
     webDavLibrary = library,
@@ -330,7 +328,6 @@ class WebDavBrowseViewModelTest {
     dispatcherProvider = DispatcherProvider(dispatcher, dispatcher, dispatcher),
     navigator = navigator,
     serverId = "nas",
-    origin = origin,
   ).apply { start(folderUrl) }
 
   private suspend fun TurbineTestContext<WebDavBrowseViewState>.awaitState(

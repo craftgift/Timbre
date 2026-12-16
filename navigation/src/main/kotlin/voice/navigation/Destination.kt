@@ -83,18 +83,8 @@ sealed interface Destination {
   }
 
   @Serializable
-  data object OnboardingWelcome : Compose {
-    override val trackingName: String get() = "OnboardingWelcome"
-  }
-
-  @Serializable
-  data object OnboardingCompletion : Compose {
-    override val trackingName: String get() = "OnboardingCompletion"
-  }
-
-  @Serializable
-  data object OnboardingExplanation : Compose {
-    override val trackingName: String get() = "OnboardingExplanation"
+  data object WhatsNew : Compose {
+    override val trackingName: String get() = "WhatsNew"
   }
 
   data object BatteryOptimization : Destination
@@ -129,7 +119,6 @@ sealed interface Destination {
   @Serializable
   data class WebDavBrowse(
     val serverId: String,
-    val origin: Origin,
     val folderUrl: String? = null,
   ) : Compose {
     override val trackingName: String = "WebDavBrowse"

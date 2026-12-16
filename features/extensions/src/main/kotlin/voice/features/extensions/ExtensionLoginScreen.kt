@@ -168,10 +168,10 @@ fun ExtensionLoginScreen(
     }
     Row(
       modifier =
-        Modifier.fillMaxWidth()
-          .navigationBarsPadding()
-          .imePadding()
-          .padding(horizontal = 8.dp, vertical = 4.dp),
+      Modifier.fillMaxWidth()
+        .navigationBarsPadding()
+        .imePadding()
+        .padding(horizontal = 8.dp, vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

@@ -197,6 +197,7 @@ class SharedServicesHttpDeviceTest {
 
   private fun appInfo(): AppInfoProvider = object : AppInfoProvider {
     override val versionName = "1.0.0"
+    override val installStamp = 0L
     override val analyticsIncluded = false
     override val supportDevelopmentIncluded = false
   }

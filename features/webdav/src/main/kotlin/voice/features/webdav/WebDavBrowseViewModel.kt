@@ -31,7 +31,6 @@ import voice.core.webdav.WebDavResource
 import voice.core.webdav.decodeWebDavPathSegment
 import voice.navigation.Destination
 import voice.navigation.Navigator
-import voice.navigation.Origin
 import java.net.URI
 
 /** Why the browse screen shows an error. */
@@ -73,8 +72,6 @@ class WebDavBrowseViewModel(
   private val navigator: Navigator,
   @Assisted
   private val serverId: String,
-  @Assisted
-  private val origin: Origin,
 ) {
 
   private val scope = MainScope(dispatcherProvider)
@@ -278,7 +275,7 @@ class WebDavBrowseViewModel(
       try {
         webDavLibrary.mapFolder(serverId, current.path, name)
         ensureCurrentImport(generation)
-        navigator.setRoot(if (origin == Origin.Onboarding) Destination.OnboardingCompletion else Destination.BookOverview)
+        navigator.setRoot(Destination.BookOverview)
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {
@@ -341,9 +338,6 @@ class WebDavBrowseViewModel(
 
   @AssistedFactory
   interface Factory {
-    fun create(
-      serverId: String,
-      origin: Origin,
-    ): WebDavBrowseViewModel
+    fun create(serverId: String): WebDavBrowseViewModel
   }
 }

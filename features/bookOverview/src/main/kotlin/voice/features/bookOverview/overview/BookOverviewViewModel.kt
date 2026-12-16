@@ -700,7 +700,7 @@ private fun WebDavBookSource.toShelfMapping(): CloudDriveMapping = CloudDriveMap
 )
 
 private fun CloudDriveMapping.browseDestination(): Destination = if (providerId == "webdav") {
-  Destination.WebDavBrowse(accountId.removePrefix("webdav:"), Origin.Default, folderUrl = entry.id)
+  Destination.WebDavBrowse(accountId.removePrefix("webdav:"), folderUrl = entry.id)
 } else {
   Destination.CloudDriveBrowse(accountId, Origin.Default, entry.id, entry.name)
 }
