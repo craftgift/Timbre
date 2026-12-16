@@ -78,35 +78,55 @@ internal fun PodcastFolderSheet(
         text = title,
         style = MaterialTheme.typography.titleLarge,
       )
-      LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        item(key = "uncategorised") {
-          PodcastFolderRow(
-            title = stringResource(StringsR.string.podcast_folder_uncategorised),
-            subtitle = stringResource(StringsR.string.podcast_folder_move_to_none),
-            icon = VoiceIcons.Close,
-            selected = selectedId == null,
-            onClick = { onPick(null) },
-          )
-        }
-        items(folders, key = { it.id }) { folder ->
-          PodcastFolderRow(
-            title = folder.name,
-            subtitle = stringResource(StringsR.string.podcast_folder_count, countFor(folder)),
-            icon = VoiceIcons.Folder,
-            selected = selectedId == folder.id,
-            onClick = { onPick(folder.id) },
-          )
-        }
-      }
+      PodcastFolderList(
+        folders = folders,
+        selectedId = selectedId,
+        countFor = countFor,
+        onPick = onPick,
+      )
       TextButton(
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         onClick = onDismiss,
       ) {
         Text(stringResource(StringsR.string.common_action_cancel))
       }
+    }
+  }
+}
+
+/**
+ * The folder rows shared by the move sheet and the import sheet's folder page.
+ * Keeping them in one list lets the import sheet swap pages in place instead of
+ * closing and reopening a second sheet on every pick.
+ */
+@Composable
+internal fun PodcastFolderList(
+  folders: List<PodcastFolder>,
+  selectedId: String?,
+  countFor: (PodcastFolder) -> Int,
+  onPick: (String?) -> Unit,
+) {
+  LazyColumn(
+    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    item(key = "uncategorised") {
+      PodcastFolderRow(
+        title = stringResource(StringsR.string.podcast_folder_uncategorised),
+        subtitle = stringResource(StringsR.string.podcast_folder_move_to_none),
+        icon = VoiceIcons.Close,
+        selected = selectedId == null,
+        onClick = { onPick(null) },
+      )
+    }
+    items(folders, key = { it.id }) { folder ->
+      PodcastFolderRow(
+        title = folder.name,
+        subtitle = stringResource(StringsR.string.podcast_folder_count, countFor(folder)),
+        icon = VoiceIcons.Folder,
+        selected = selectedId == folder.id,
+        onClick = { onPick(folder.id) },
+      )
     }
   }
 }
