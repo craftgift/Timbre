@@ -70,6 +70,7 @@ import voice.core.online.OnlineCacheMark
 import voice.core.online.OnlineCacheState
 import voice.core.online.OnlineCacheStopReason
 import voice.core.online.OnlineCachedInfo
+import voice.core.online.OnlineChapterRefreshMode
 import voice.core.online.OnlineChapterRefreshResult
 import voice.features.bookOverview.formatBytes
 import voice.core.strings.R as StringsR
@@ -77,13 +78,35 @@ import voice.core.strings.R as StringsR
 @Composable
 internal fun OnlineRefreshDialog(
   viewState: OnlineRefreshUiState,
+  onSelectMode: (OnlineChapterRefreshMode) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val choosing = viewState is OnlineRefreshUiState.ChooseMode
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(stringResource(StringsR.string.online_actions_refresh_chapters)) },
+    title = {
+      Text(
+        stringResource(
+          if (choosing) StringsR.string.online_refresh_mode_title else StringsR.string.online_actions_refresh_chapters,
+        ),
+      )
+    },
     text = {
       when (val state = viewState) {
+        is OnlineRefreshUiState.ChooseMode -> {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RefreshModeOption(
+              title = stringResource(StringsR.string.online_refresh_mode_audiobook),
+              description = stringResource(StringsR.string.online_refresh_mode_audiobook_desc),
+              onClick = { onSelectMode(OnlineChapterRefreshMode.Preserve) },
+            )
+            RefreshModeOption(
+              title = stringResource(StringsR.string.online_refresh_mode_music),
+              description = stringResource(StringsR.string.online_refresh_mode_music_desc),
+              onClick = { onSelectMode(OnlineChapterRefreshMode.Replace) },
+            )
+          }
+        }
         is OnlineRefreshUiState.Refreshing -> {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -101,10 +124,37 @@ internal fun OnlineRefreshDialog(
     },
     confirmButton = {
       TextButton(onClick = onDismiss) {
-        Text(stringResource(StringsR.string.common_dialog_confirm))
+        Text(stringResource(if (choosing) StringsR.string.common_action_cancel else StringsR.string.common_dialog_confirm))
       }
     },
   )
+}
+
+@Composable
+private fun RefreshModeOption(
+  title: String,
+  description: String,
+  onClick: () -> Unit,
+) {
+  Surface(
+    onClick = onClick,
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(12.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(text = title, style = MaterialTheme.typography.titleSmall)
+      Text(
+        text = description,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
 }
 
 @Composable
@@ -112,6 +162,8 @@ private fun OnlineChapterRefreshResult.toMessage(): String {
   return when (this) {
     is OnlineChapterRefreshResult.Updated ->
       stringResource(StringsR.string.online_refresh_updated, added, total)
+    is OnlineChapterRefreshResult.Replaced ->
+      stringResource(StringsR.string.online_refresh_replaced, total)
     is OnlineChapterRefreshResult.UpToDate ->
       stringResource(StringsR.string.online_refresh_uptodate, total)
     is OnlineChapterRefreshResult.Failed -> {

@@ -131,6 +131,12 @@
     <string name="online.refresh.loading">正在更新章节列表…</string>
     <string name="online.refresh.updated">新增 %1$d 集，共 %2$d 集</string>
     <string name="online.refresh.uptodate">已是最新（共 %1$d 集）</string>
+    <string name="online.refresh.replaced" tools:ignore="PluralsCandidate">已更新为最新列表（共 %1$d 项）</string>
+    <string name="online.refresh.mode_title">选择更新方式</string>
+    <string name="online.refresh.mode_audiobook">听书源更新</string>
+    <string name="online.refresh.mode_audiobook_desc">保留已有章节和播放进度（原有逻辑）</string>
+    <string name="online.refresh.mode_music">音乐源更新</string>
+    <string name="online.refresh.mode_music_desc">用最新列表替换现有章节，适合每日推荐、榜单和歌单</string>
     <string name="online.refresh.failed">更新失败：%1$s</string>
     <string name="online.refresh.failed_unknown">更新失败，已保留原来的章节</string>
     <string name="online.cache.title">缓存书籍</string>

@@ -405,6 +405,76 @@ class OnlineSourceServiceTest {
   }
 
   @Test
+  fun `reloading paged window bypasses cached window and resets cursor`() = runTest {
+    val backend = mockk<ExtensionOnlineSource>()
+    coEvery { backend.handles(any()) } returns true
+    coEvery { backend.supportsChapterPaging(any()) } returns true
+    coEvery { backend.chapterPagingOptions(any()) } returns OnlineChapterPagingOptions()
+    val requests = mutableListOf<Pair<Int, String?>>()
+    coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
+      val page = thirdArg<Int>()
+      val cursor = arg<String?>(4)
+      requests += page to cursor
+      when {
+        page == 1 && requests.size == 1 ->
+          OnlineChapterPage((1..30).map { OnlineChapter("c$it", "Old $it", order = it) }, "old-next")
+        page == 1 ->
+          OnlineChapterPage((1..30).map { OnlineChapter("fresh$it", "New $it", order = it) }, "fresh-next")
+        cursor == "fresh-next" ->
+          OnlineChapterPage((31..60).map { OnlineChapter("fresh$it", "New $it", order = it) }, null)
+        else -> OnlineChapterPage((31..60).map { OnlineChapter("c$it", "Old $it", order = it) }, null)
+      }
+    }
+    val paged = OnlineSourceService(
+      FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
+      chapterStore, coverStore, OkHttpClient(), mockk(), dispatcherProvider, setOf(backend),
+    )
+
+    val cached = paged.chapters("jdr:demo", "b")
+    assertEquals("c1", cached.first().id)
+    val fresh = paged.reloadPagedChapterWindow("jdr:demo", "b")
+
+    assertEquals("fresh1", fresh.first().id)
+    assertEquals(listOf<Pair<Int, String?>>(1 to null, 1 to null), requests)
+    val extended = assertNotNull(paged.extendChapterWindow("jdr:demo", "b", "fresh30", fresh))
+    assertEquals("fresh31", extended[30].id)
+    assertEquals(2 to "fresh-next", requests.last())
+  }
+
+  @Test
+  fun `failed paged window reload keeps the previous window and cursor`() = runTest {
+    val backend = mockk<ExtensionOnlineSource>()
+    coEvery { backend.handles(any()) } returns true
+    coEvery { backend.supportsChapterPaging(any()) } returns true
+    coEvery { backend.chapterPagingOptions(any()) } returns OnlineChapterPagingOptions()
+    var reload = false
+    val cursors = mutableListOf<String?>()
+    coEvery { backend.chapterPage(any(), any(), any(), any(), any()) } coAnswers {
+      val page = thirdArg<Int>()
+      val cursor = arg<String?>(4)
+      cursors += cursor
+      if (page == 1 && reload) error("network down")
+      if (page == 1) {
+        OnlineChapterPage((1..30).map { OnlineChapter("c$it", "Old $it", order = it) }, "old-next")
+      } else {
+        OnlineChapterPage((31..60).map { OnlineChapter("c$it", "Old $it", order = it) }, null)
+      }
+    }
+    val paged = OnlineSourceService(
+      FakeStore(false), FakeStore(""), FakeStore(""), FakeStore(""), FakeBooksStore(),
+      chapterStore, coverStore, OkHttpClient(), mockk(), dispatcherProvider, setOf(backend),
+    )
+    val cached = paged.chapters("jdr:demo", "b")
+    reload = true
+    assertFailsWith<IllegalStateException> { paged.reloadPagedChapterWindow("jdr:demo", "b") }
+    reload = false
+
+    val extended = assertNotNull(paged.extendChapterWindow("jdr:demo", "b", "c30", cached))
+    assertEquals("c31", extended[30].id)
+    assertEquals("old-next", cursors.last())
+  }
+
+  @Test
   fun `concurrent window requests do not repeat a page and null cursor stops loading`() = runTest {
     val backend = mockk<ExtensionOnlineSource>()
     coEvery { backend.handles(any()) } returns true

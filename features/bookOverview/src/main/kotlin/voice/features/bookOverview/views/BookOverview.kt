@@ -254,6 +254,7 @@ fun BookOverviewScreen(modifier: Modifier = Modifier) {
   if (onlineRefreshState != null) {
     OnlineRefreshDialog(
       viewState = onlineRefreshState,
+      onSelectMode = onlineBookActionsViewModel::onSelectRefreshMode,
       onDismiss = onlineBookActionsViewModel::onDismissRefresh,
     )
   }

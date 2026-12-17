@@ -13,6 +13,9 @@ public sealed interface OnlineChapterRefreshResult {
     val total: Int,
   ) : OnlineChapterRefreshResult
 
+  /** A dynamic paged list was replaced with the latest first window. */
+  public data class Replaced(val total: Int) : OnlineChapterRefreshResult
+
   /** The shelf already knows every chapter of the source. */
   public data class UpToDate(val total: Int) : OnlineChapterRefreshResult
 

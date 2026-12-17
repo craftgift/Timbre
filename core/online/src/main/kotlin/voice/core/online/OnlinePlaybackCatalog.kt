@@ -496,12 +496,35 @@ public class OnlinePlaybackCatalog(
    * Durations measured from real streams, the playback position and the skip
    * settings survive the update; a failed or empty fetch keeps the stored
    * chapters untouched so playback continues with them.
+   *
+   * [OnlineChapterRefreshMode.Preserve] is the historical behavior and keeps
+   * a paged source's saved window; [OnlineChapterRefreshMode.Replace] is for
+   * dynamic lists and swaps that window for the freshly fetched first page.
    */
-  public suspend fun refreshChapters(bookId: BookId): OnlineChapterRefreshResult {
+  public suspend fun refreshChapters(
+    bookId: BookId,
+    mode: OnlineChapterRefreshMode = OnlineChapterRefreshMode.Preserve,
+  ): OnlineChapterRefreshResult {
     val bookRef = OnlineUri.parseBookUri(bookId.value)
       ?: return OnlineChapterRefreshResult.Failed(null)
     if (runCatching { service.shelfBook(bookRef.key) }.getOrNull() == null) {
       return OnlineChapterRefreshResult.Failed(null)
+    }
+    val paged = service.supportsChapterPaging(bookRef.source)
+    if (paged && mode == OnlineChapterRefreshMode.Replace) {
+      return chapterWindows.withLock(bookRef.key) { isCurrent ->
+        if (!isCurrent()) return@withLock OnlineChapterRefreshResult.Failed(null)
+        val fresh = try {
+          service.reloadPagedChapterWindow(bookRef.source, bookRef.bookId)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Logger.w("Online chapter refresh failed for ${bookRef.key}: $e")
+          return@withLock OnlineChapterRefreshResult.Failed(e.message)
+        }
+        if (!isCurrent()) return@withLock OnlineChapterRefreshResult.Failed(null)
+        applyRefreshedChapters(bookRef, fresh, mode, paged = true)
+      }
     }
     val fresh = try {
       service.refreshChapters(bookRef.source, bookRef.bookId)
@@ -511,7 +534,7 @@ public class OnlinePlaybackCatalog(
       Logger.w("Online chapter refresh failed for ${bookRef.key}: $e")
       return OnlineChapterRefreshResult.Failed(e.message)
     }
-    return applyRefreshedChapters(bookRef, fresh)
+    return applyRefreshedChapters(bookRef, fresh, mode, paged = paged)
   }
 
   /** Applies an already-fetched chapter list without re-calling [OnlineSourceService.refreshChapters]. */
@@ -524,16 +547,21 @@ public class OnlinePlaybackCatalog(
     if (runCatching { service.shelfBook(bookRef.key) }.getOrNull() == null) {
       return OnlineChapterRefreshResult.Failed(null)
     }
-    return applyRefreshedChapters(bookRef, chapters)
+    val paged = service.supportsChapterPaging(bookRef.source)
+    return applyRefreshedChapters(bookRef, chapters, paged = paged)
   }
 
   private suspend fun applyRefreshedChapters(
     bookRef: OnlineBookRef,
     fresh: List<OnlineChapter>,
+    mode: OnlineChapterRefreshMode = OnlineChapterRefreshMode.Preserve,
+    paged: Boolean,
   ): OnlineChapterRefreshResult {
+    val replace = paged && mode == OnlineChapterRefreshMode.Replace
     // A page is not a replacement directory. Preserve a saved window and its
     // position; playback extends it through ensureChapterWindow instead.
-    val refreshed = if (service.supportsChapterPaging(bookRef.source)) {
+    // A user-chosen Replace swaps in the fresh first page for dynamic lists.
+    val refreshed = if (paged && !replace) {
       chapterStore.chapters(bookRef.key).ifEmpty { fresh }
     } else {
       fresh
@@ -542,6 +570,7 @@ public class OnlinePlaybackCatalog(
       return OnlineChapterRefreshResult.Failed(null)
     }
     var added = 0
+    var replaced = false
     val freshIds = refreshed.map { it.id }.toSet()
     // merged against the freshest stored list under the store lock, so a
     // duration measured while the refresh ran is not rolled back
@@ -549,7 +578,7 @@ public class OnlinePlaybackCatalog(
       chapterStore.update(bookRef.key) { stored ->
         val oldById = stored.associateBy { it.id }
         added = refreshed.count { it.id !in oldById }
-        refreshed.map { chapter ->
+        val merged = refreshed.map { chapter ->
           val measured = measuredDurations[OnlineUri.build(bookRef.source, bookRef.bookId, chapter.id)]
           val previous = oldById[chapter.id]
           when {
@@ -559,9 +588,12 @@ public class OnlinePlaybackCatalog(
             else -> chapter
           }
         }
+        if (replace) replaced = merged != stored
+        merged
       }
     }.onFailure {
       Logger.w("Failed to persist refreshed online chapters of ${bookRef.key}: $it")
+      if (replace) service.invalidateChapters(bookRef.source, bookRef.bookId)
       return OnlineChapterRefreshResult.Failed(it.message)
     }
     try {
@@ -600,10 +632,10 @@ public class OnlinePlaybackCatalog(
     // next assembly reads the refreshed shelf entry
     assembledBooks.remove(bookRef.key)
     pendingBooks.remove(bookRef.key)
-    return if (added > 0) {
-      OnlineChapterRefreshResult.Updated(added = added, total = refreshed.size)
-    } else {
-      OnlineChapterRefreshResult.UpToDate(total = refreshed.size)
+    return when {
+      replace && replaced -> OnlineChapterRefreshResult.Replaced(total = refreshed.size)
+      added > 0 && !replace -> OnlineChapterRefreshResult.Updated(added = added, total = refreshed.size)
+      else -> OnlineChapterRefreshResult.UpToDate(total = refreshed.size)
     }
   }
 

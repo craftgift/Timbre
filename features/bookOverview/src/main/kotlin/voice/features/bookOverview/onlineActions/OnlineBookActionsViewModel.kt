@@ -4,6 +4,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import voice.core.common.DispatcherProvider
@@ -12,6 +13,7 @@ import voice.core.data.BookId
 import voice.core.online.OnlineBookCacheManager
 import voice.core.online.OnlineCacheState
 import voice.core.online.OnlineCachedInfo
+import voice.core.online.OnlineChapterRefreshMode
 import voice.core.online.OnlineChapterRefreshResult
 import voice.core.online.OnlinePlaybackCatalog
 import voice.features.bookOverview.bottomSheet.BottomSheetItem
@@ -21,6 +23,7 @@ import voice.features.bookOverview.di.BookOverviewScope
 internal sealed interface OnlineRefreshUiState {
   val bookId: BookId
 
+  data class ChooseMode(override val bookId: BookId) : OnlineRefreshUiState
   data class Refreshing(override val bookId: BookId) : OnlineRefreshUiState
   data class Result(
     override val bookId: BookId,
@@ -65,7 +68,7 @@ class OnlineBookActionsViewModel(
     item: BottomSheetItem,
   ) {
     when (item) {
-      BottomSheetItem.OnlineRefreshChapters -> refreshChapters(bookId)
+      BottomSheetItem.OnlineRefreshChapters -> openRefreshChooser(bookId)
       BottomSheetItem.OnlineCacheBook -> openCacheDialog(bookId)
       else -> return
     }
@@ -75,10 +78,33 @@ class OnlineBookActionsViewModel(
     return cacheManager.stateFor(bookUri)
   }
 
-  private fun refreshChapters(bookId: BookId) {
+  private suspend fun openRefreshChooser(bookId: BookId) {
+    val paged = try {
+      catalog.supportsChapterPaging(bookId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      false
+    }
+    if (paged) {
+      _refreshState.value = OnlineRefreshUiState.ChooseMode(bookId)
+    } else {
+      startRefresh(bookId, OnlineChapterRefreshMode.Preserve)
+    }
+  }
+
+  internal fun onSelectRefreshMode(mode: OnlineChapterRefreshMode) {
+    val current = _refreshState.value as? OnlineRefreshUiState.ChooseMode ?: return
+    startRefresh(current.bookId, mode)
+  }
+
+  private fun startRefresh(
+    bookId: BookId,
+    mode: OnlineChapterRefreshMode,
+  ) {
     _refreshState.value = OnlineRefreshUiState.Refreshing(bookId)
     scope.launch {
-      val result = catalog.refreshChapters(bookId)
+      val result = catalog.refreshChapters(bookId, mode)
       // the dialog may have been dismissed while the source answered: only
       // report when it is still waiting for this book
       val current = _refreshState.value

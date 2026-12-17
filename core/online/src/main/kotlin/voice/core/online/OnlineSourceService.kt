@@ -362,6 +362,32 @@ public class OnlineSourceService @Inject internal constructor(
     return chapters
   }
 
+  /**
+   * Fetches page one of a paged source without consulting the in-memory
+   * window, then replaces that window and its cursor with the fresh page.
+   * Other sources fall back to [refreshChapters]. A failed fetch leaves the
+   * previous window and cursor untouched.
+   */
+  public suspend fun reloadPagedChapterWindow(
+    source: String,
+    bookId: String,
+  ): List<OnlineChapter> {
+    if (!supportsChapterPaging(source)) return refreshChapters(source, bookId)
+    val key = "$source::$bookId"
+    return chapterRequests.withLock(key) { isCurrent ->
+      if (!isCurrent()) throw CancellationException("Chapter window invalidated")
+      val options = extensionBackendFor(source)?.chapterPagingOptions(source) ?: OnlineChapterPagingOptions()
+      val result = chapterPage(source, bookId, page = 1, size = options.pageSize, cursor = null)
+      val chapters = result.items.distinctBy { it.id }
+      if (chapters.isEmpty()) throw OnlineSourceException("the source returned no chapters; please retry")
+      synchronized(chapterPagingSessions) {
+        if (!isCurrent()) throw CancellationException("Chapter window invalidated")
+        chapterPagingSessions[key] = ChapterPagingSession(1, result.nextCursor, chapters)
+      }
+      chapters
+    }
+  }
+
   public suspend fun supportsChapterPaging(source: String): Boolean = extensionBackendFor(source)?.supportsChapterPaging(source) == true
 
   public suspend fun chapterPage(

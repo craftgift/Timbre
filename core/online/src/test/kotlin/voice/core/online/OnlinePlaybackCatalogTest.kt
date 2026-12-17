@@ -755,6 +755,85 @@ class OnlinePlaybackCatalogTest {
   }
 
   @Test
+  fun `replace refresh swaps a paged window and resets a vanished position`() = runTest {
+    val oldWindow = (1..100).map { OnlineChapter(id = "c$it", title = "Old $it", order = it) }
+    chapterStore.put("A::$BOOK_ID", oldWindow)
+    val fresh = listOf(
+      OnlineChapter(id = "n1", title = "New 1", order = 1),
+      OnlineChapter(id = "n2", title = "New 2", order = 2),
+    )
+    val store = FakeBooksStore(
+      listOf(
+        shelfBook().copy(
+          chapters = emptyList(),
+          currentChapterId = "c50",
+          positionMs = 42_000L,
+          skipIntroMs = 5_000L,
+        ),
+      ),
+    )
+    val catalog = OnlinePlaybackCatalog(service, store, chapterStore)
+    coEvery { service.shelfBook("A::$BOOK_ID") } returns store.data.first().single()
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    coEvery { service.reloadPagedChapterWindow(SOURCE, BOOK_ID) } returns fresh
+
+    val result = catalog.refreshChapters(bookId(), OnlineChapterRefreshMode.Replace)
+
+    assertEquals(OnlineChapterRefreshResult.Replaced(total = 2), result)
+    assertEquals(fresh, chapterStore.chapters("A::$BOOK_ID"))
+    val stored = store.data.first().single()
+    assertEquals("", stored.currentChapterId)
+    assertEquals(0L, stored.positionMs)
+    assertEquals(5_000L, stored.skipIntroMs)
+  }
+
+  @Test
+  fun `replace refresh keeps a still-present position and reports unchanged lists up to date`() = runTest {
+    val old = listOf(
+      OnlineChapter(id = "c1", title = "Old 1", order = 1),
+      OnlineChapter(id = "c2", title = "Old 2", order = 2),
+    )
+    chapterStore.put("A::$BOOK_ID", old)
+    val fresh = listOf(
+      OnlineChapter(id = "c1", title = "New 1", order = 1),
+      OnlineChapter(id = "c2", title = "Old 2", order = 2),
+    )
+    val store = FakeBooksStore(
+      listOf(shelfBook().copy(chapters = emptyList(), currentChapterId = "c2", positionMs = 42_000L)),
+    )
+    val catalog = OnlinePlaybackCatalog(service, store, chapterStore)
+    coEvery { service.shelfBook("A::$BOOK_ID") } returns store.data.first().single()
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    coEvery { service.reloadPagedChapterWindow(SOURCE, BOOK_ID) } returns fresh
+
+    val replaced = catalog.refreshChapters(bookId(), OnlineChapterRefreshMode.Replace)
+    assertEquals(OnlineChapterRefreshResult.Replaced(total = 2), replaced)
+    assertEquals(fresh, chapterStore.chapters("A::$BOOK_ID"))
+    assertEquals("c2", store.data.first().single().currentChapterId)
+    assertEquals(42_000L, store.data.first().single().positionMs)
+
+    val upToDate = catalog.refreshChapters(bookId(), OnlineChapterRefreshMode.Replace)
+    assertEquals(OnlineChapterRefreshResult.UpToDate(total = 2), upToDate)
+  }
+
+  @Test
+  fun `failed replace refresh keeps the stored paged window`() = runTest {
+    val window = (1..5).map { OnlineChapter(id = "c$it", title = "Old $it", order = it) }
+    chapterStore.put("A::$BOOK_ID", window)
+    val store = FakeBooksStore(listOf(shelfBook().copy(chapters = emptyList(), currentChapterId = "c3")))
+    val catalog = OnlinePlaybackCatalog(service, store, chapterStore)
+    coEvery { service.shelfBook("A::$BOOK_ID") } returns store.data.first().single()
+    coEvery { service.supportsChapterPaging(SOURCE) } returns true
+    coEvery { service.reloadPagedChapterWindow(SOURCE, BOOK_ID) } throws OnlineSourceException("boom")
+
+    val result = catalog.refreshChapters(bookId(), OnlineChapterRefreshMode.Replace)
+
+    assertTrue(result is OnlineChapterRefreshResult.Failed)
+    assertEquals(window, chapterStore.chapters("A::$BOOK_ID"))
+    assertEquals("c3", store.data.first().single().currentChapterId)
+  }
+
+  @Test
   fun `refresh prefers measured durations over empty fresh ones`() = runTest {
     chapterStore.put("A::$BOOK_ID", shelfBook().chapters)
     val store = FakeBooksStore(listOf(shelfBook().copy(chapters = emptyList())))

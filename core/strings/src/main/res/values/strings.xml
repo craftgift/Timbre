@@ -267,6 +267,12 @@
     <string name="online.refresh.loading">Refreshing the chapter list…</string>
     <string name="online.refresh.updated">New chapters: %1$d (of %2$d)</string>
     <string name="online.refresh.uptodate">Already up to date (%1$d)</string>
+    <string name="online.refresh.replaced" tools:ignore="PluralsCandidate">Updated to the latest list (%1$d items)</string>
+    <string name="online.refresh.mode_title">Choose how to refresh</string>
+    <string name="online.refresh.mode_audiobook">Audiobook update</string>
+    <string name="online.refresh.mode_audiobook_desc">Keep existing chapters and playback progress (original behavior)</string>
+    <string name="online.refresh.mode_music">Music source update</string>
+    <string name="online.refresh.mode_music_desc">Replace chapters with the latest list; for daily picks, charts and playlists</string>
     <string name="online.refresh.failed">Refresh failed: %1$s</string>
     <string name="online.refresh.failed_unknown">Refresh failed, the stored chapters are kept</string>
     <string name="online.cache.title">Cache episodes</string>
