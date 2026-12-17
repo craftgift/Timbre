@@ -11,6 +11,14 @@ on:
       versionCode:
         description: '版本号 versionCode（整数）'
         required: true
+      packaging:
+        description: '打包方式：original=GitHub 原版；compressed-dex=压缩 dex（APK 更小）'
+        required: true
+        type: choice
+        default: original
+        options:
+          - original
+          - compressed-dex
 
 permissions:
   contents: read
@@ -39,16 +47,38 @@ jobs:
             echo "KEY_PASSWORD=$TIMBRE_KEY_PASSWORD"
           } > signing/signing.properties
 
+      - name: 设置打包方式
+        id: packaging
+        run: |
+          case "${{ inputs.packaging }}" in
+            original)
+              COMPRESS_DEX=false
+              ARTIFACT_SUFFIX=""
+              ;;
+            compressed-dex)
+              COMPRESS_DEX=true
+              ARTIFACT_SUFFIX="-compressed-dex"
+              ;;
+            *)
+              echo "::error::未知打包方式：${{ inputs.packaging }}"
+              exit 1
+              ;;
+          esac
+          echo "打包方式: ${{ inputs.packaging }}（compressDex=$COMPRESS_DEX）"
+          echo "compressDex=$COMPRESS_DEX" >> "$GITHUB_OUTPUT"
+          echo "artifactSuffix=$ARTIFACT_SUFFIX" >> "$GITHUB_OUTPUT"
+
       - name: 构建 Release APK
         run: |
           ./gradlew assembleFreeRelease \
             -Pvoice.versionName="${{ inputs.versionName }}" \
-            -Pvoice.versionCode="${{ inputs.versionCode }}"
+            -Pvoice.versionCode="${{ inputs.versionCode }}" \
+            -Pvoice.compressDex="${{ steps.packaging.outputs.compressDex }}"
           test -f app/build/outputs/apk/free/release/app-free-release.apk
 
       - name: 上传 APK 到构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: timbre-v${{ inputs.versionName }}
+          name: timbre-v${{ inputs.versionName }}${{ steps.packaging.outputs.artifactSuffix }}
           path: app/build/outputs/apk/free/release/app-free-release.apk
           retention-days: 30

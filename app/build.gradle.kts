@@ -19,6 +19,8 @@ if (playGoogleServicesJson.asFile.canRead()) {
   pluginManager.apply(libs.plugins.crashlytics.get().pluginId)
 }
 
+val compressDex = providers.gradleProperty("voice.compressDex").orNull?.toBoolean() ?: false
+
 android {
 
   namespace = "voice.app"
@@ -121,6 +123,10 @@ android {
   }
 
   packaging {
+    // Optional dex compression mode: -Pvoice.compressDex=true stores classes.dex
+    // compressed (extracted at install time) to shrink the APK; false keeps AGP's
+    // default uncompressed dex for the original packaging behavior.
+    dex.useLegacyPackaging = compressDex
     // deflate the .so files inside the apk: the download size is what users
     // see (quickjs alone is 1.6mb raw across two abis), and install-time
     // extraction is a one-off cost nobody notices
