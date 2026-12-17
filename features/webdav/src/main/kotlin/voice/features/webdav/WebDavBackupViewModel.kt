@@ -161,7 +161,10 @@ data class WebDavBackupViewState(
       val items: List<WebDavBackupItem>,
       val location: WebDavBackupLocation,
     ) : RestorePicker
-    class Failed(val reason: String?) : RestorePicker
+    class Failed(
+      val reason: String?,
+      val cause: WebDavFailureCause? = null,
+    ) : RestorePicker
   }
 
   data class RestoreDialog(
@@ -649,7 +652,7 @@ class WebDavBackupViewModel(
             backupState.value = WebDavBackupUiState.NoFolder
             null
           }
-          is WebDavBackupListResult.Failure -> WebDavBackupViewState.RestorePicker.Failed(result.reason)
+          is WebDavBackupListResult.Failure -> WebDavBackupViewState.RestorePicker.Failed(result.reason, result.cause)
         }
         if (generation == restoreGeneration) restorePicker.value = picker
       } catch (e: CancellationException) {
@@ -697,7 +700,7 @@ class WebDavBackupViewModel(
           WebDavBackupReadResult.NoFolder -> if (generation == restoreGeneration) backupState.value = WebDavBackupUiState.NoFolder
           WebDavBackupReadResult.NoBackupFile -> if (generation == restoreGeneration) backupState.value = WebDavBackupUiState.NoBackupFile
           is WebDavBackupReadResult.Failure -> if (generation == restoreGeneration) {
-            backupState.value = WebDavBackupUiState.Failed(result.reason)
+            backupState.value = WebDavBackupUiState.Failed(result.reason, cause = result.cause)
           }
         }
       } catch (e: CancellationException) {

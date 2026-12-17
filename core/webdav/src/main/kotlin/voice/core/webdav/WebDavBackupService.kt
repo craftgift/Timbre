@@ -607,15 +607,18 @@ public class WebDavBackupService(
       )
     } catch (e: CancellationException) {
       throw e
+    } catch (e: WebDavException.Auth) {
+      Logger.w(e, "WebDAV backup authentication failed")
+      WebDavBackupResult.Failure(e.describe(), httpStatus = 401, cause = WebDavFailureCause.Authentication)
     } catch (e: WebDavException.Forbidden) {
       Logger.w(e, "WebDAV backup access denied")
-      WebDavBackupResult.Failure(e.describe(), httpStatus = 403)
+      WebDavBackupResult.Failure(e.describe(), httpStatus = 403, cause = WebDavFailureCause.AccessDenied)
     } catch (e: WebDavException.Http) {
       Logger.w(e, "WebDAV backup failed")
       WebDavBackupResult.Failure(e.describe(), httpStatus = e.code)
     } catch (e: Exception) {
       Logger.w(e, "WebDAV backup failed")
-      WebDavBackupResult.Failure(e.describe())
+      WebDavBackupResult.Failure(e.describe(), cause = e.failureCause())
     }
   }
 
@@ -669,7 +672,7 @@ public class WebDavBackupService(
       throw e
     } catch (e: Exception) {
       Logger.w(e, "Could not download the WebDAV backup")
-      return WebDavBackupReadResult.Failure(e.describe())
+      return WebDavBackupReadResult.Failure(e.describe(), cause = e.failureCause())
     } ?: return WebDavBackupReadResult.NoBackupFile
 
     if (!sameCurrentTarget(target, expectedLocation)) return changedReadDestination()
@@ -1171,7 +1174,7 @@ public class WebDavBackupService(
       throw e
     } catch (e: Exception) {
       Logger.w(e, "Could not list the WebDAV backups")
-      WebDavBackupListResult.Failure(e.describe())
+      WebDavBackupListResult.Failure(e.describe(), cause = e.failureCause())
     }
   }
 
@@ -1236,7 +1239,7 @@ public class WebDavBackupService(
         throw e
       } catch (e: Exception) {
         Logger.w(e, "Could not delete the selected WebDAV backups")
-        WebDavBackupDeleteResult.Failure(e.describe())
+        WebDavBackupDeleteResult.Failure(e.describe(), cause = e.failureCause())
       }
     }
   }
@@ -1570,6 +1573,12 @@ public class WebDavBackupService(
 
   private fun Exception.describe(): String {
     return message?.takeIf { it.isNotBlank() } ?: this::class.simpleName ?: "unknown error"
+  }
+
+  private fun Exception.failureCause(): WebDavFailureCause? = when (this) {
+    is WebDavException.Auth -> WebDavFailureCause.Authentication
+    is WebDavException.Forbidden -> WebDavFailureCause.AccessDenied
+    else -> null
   }
 
   private class LocalRestore(

@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import voice.core.webdav.WebDavFailureCause
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -41,6 +42,24 @@ class WebDavBackupMessageTest {
     assertMessage(
       WebDavBackupUiState.BackupDone(books = 7, server = "fm", label = null),
       "已备份 7 本 → fm",
+    )
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rCN")
+  fun `authentication failure uses the localized auth message`() {
+    assertMessage(
+      WebDavBackupUiState.Failed(reason = "Authentication failed for http://nas/dav", cause = WebDavFailureCause.Authentication),
+      "失败：密码验证失败：若重装过应用，请编辑服务器重新输入密码",
+    )
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rCN")
+  fun `access denied failure uses the localized forbidden message`() {
+    assertMessage(
+      WebDavBackupUiState.Failed(reason = "Access denied by the WebDAV server", cause = WebDavFailureCause.AccessDenied),
+      "失败：服务器拒绝访问：请检查账号密码、目录权限、网盘流量或请求频率限制",
     )
   }
 

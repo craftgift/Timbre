@@ -183,6 +183,12 @@ public enum class WebDavFailureCause {
 
   /** Nothing restorable was selected. */
   NoCompatibleContent,
+
+  /** The server rejected the credentials (401). */
+  Authentication,
+
+  /** The credentials were accepted or absent, but the server refused access (403). */
+  AccessDenied,
 }
 
 /** One book a restore merged, and the chapter its progress now points at. */

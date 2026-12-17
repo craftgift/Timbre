@@ -1150,7 +1150,22 @@ class WebDavBackupServiceTest {
     val failure = assertIs<WebDavBackupResult.Failure>(service.upload(draft, null))
 
     assertEquals(403, failure.httpStatus)
+    assertEquals(WebDavFailureCause.AccessDenied, failure.cause)
     assertTrue(failure.reason.startsWith("Access denied"), failure.reason)
+    assertEquals("previous backup", files[backupPath])
+  }
+
+  @Test
+  fun `rejected upload with expired credentials reports authentication`() = runTest {
+    val draft = assertIs<WebDavBackupDraftResult.Ready>(service.prepare()).draft
+    files[backupPath] = "previous backup"
+    writeStatus = 401
+
+    val failure = assertIs<WebDavBackupResult.Failure>(service.upload(draft, null))
+
+    assertEquals(401, failure.httpStatus)
+    assertEquals(WebDavFailureCause.Authentication, failure.cause)
+    assertTrue(failure.reason.startsWith("Authentication failed"), failure.reason)
     assertEquals("previous backup", files[backupPath])
   }
 

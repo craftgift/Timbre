@@ -461,7 +461,11 @@ private fun RestorePickerDialog(
     text = {
       when (picker) {
         WebDavBackupViewState.RestorePicker.Loading -> CircularProgressIndicator()
-        is WebDavBackupViewState.RestorePicker.Failed -> Text(picker.reason ?: stringResource(StringsR.string.webdav_restore_picker_failed))
+        is WebDavBackupViewState.RestorePicker.Failed -> Text(
+          picker.cause?.let { failureCauseMessage(it) }
+            ?: picker.reason
+            ?: stringResource(StringsR.string.webdav_restore_picker_failed),
+        )
         is WebDavBackupViewState.RestorePicker.Loaded -> {
           if (picker.items.isEmpty()) {
             Text(stringResource(StringsR.string.webdav_restore_picker_empty))
@@ -689,17 +693,22 @@ internal fun webDavBackupMessage(state: WebDavBackupUiState): String? = when (st
       // A few WebDAV fronts serve the server root read-only while every real
       // folder below it accepts writes; a raw "Http 405" would not say that.
       403, 405 -> stringResource(StringsR.string.webdav_backup_folder_not_writable)
-      else -> state.cause?.let { cause ->
-        when (cause) {
-          WebDavFailureCause.BooksUnavailable -> stringResource(StringsR.string.webdav_error_books_unavailable)
-          WebDavFailureCause.TooLarge -> stringResource(StringsR.string.webdav_error_backup_too_large)
-          WebDavFailureCause.InvalidFileName -> stringResource(StringsR.string.webdav_error_invalid_file_name)
-          WebDavFailureCause.DestinationChanged -> stringResource(StringsR.string.webdav_error_destination_changed)
-          WebDavFailureCause.NoCompatibleContent -> stringResource(StringsR.string.webdav_error_no_compatible_content)
-        }
-      } ?: state.reason?.takeIf { it.isNotBlank() } ?: stringResource(StringsR.string.common_error_generic_message)
+      else -> state.cause?.let { failureCauseMessage(it) }
+        ?: state.reason?.takeIf { it.isNotBlank() }
+        ?: stringResource(StringsR.string.common_error_generic_message)
     },
   )
+}
+
+@Composable
+private fun failureCauseMessage(cause: WebDavFailureCause): String = when (cause) {
+  WebDavFailureCause.BooksUnavailable -> stringResource(StringsR.string.webdav_error_books_unavailable)
+  WebDavFailureCause.TooLarge -> stringResource(StringsR.string.webdav_error_backup_too_large)
+  WebDavFailureCause.InvalidFileName -> stringResource(StringsR.string.webdav_error_invalid_file_name)
+  WebDavFailureCause.DestinationChanged -> stringResource(StringsR.string.webdav_error_destination_changed)
+  WebDavFailureCause.NoCompatibleContent -> stringResource(StringsR.string.webdav_error_no_compatible_content)
+  WebDavFailureCause.Authentication -> stringResource(StringsR.string.webdav_error_auth)
+  WebDavFailureCause.AccessDenied -> stringResource(StringsR.string.webdav_error_forbidden)
 }
 
 @Composable
