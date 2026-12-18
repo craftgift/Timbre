@@ -85,7 +85,7 @@
 //   之后 http.get/post 自动带上（脚本里显式写的 Cookie 头优先）。
 //
 //   脚本里可用的账号相关全局函数（老主机上没有，调用要 typeof 判断）：
-//     cookies(url)        该源 Cookie 罐里匹配 url 的 Cookie 头，没有返回 ''
+//     登录态由宿主托管注入，脚本不读取 Cookie 原文（cookies(url) 已废弃）
 //     getPref(key)        读取该源的持久化设置，未设置返回 null
 //     setPref(key, value) 写入设置，value 传 null 表示删除
 //   ⚠ 它们都是**同步**的，不要 await。

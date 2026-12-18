@@ -1,12 +1,12 @@
 # 接口源开发指南
 
 本文讲解如何把一个"搜索 / 章节 / 音频"三段式接口改写成 Timbre 的 JS 接口源，打包成  
-`.jdr` 并导入播放器。文中用三个**脱敏/真实示例**演示常见技术形态：
+`.jdr` 并导入播放器。文中用三个**脱敏示例**演示常见技术形态（占位域名，接入真实服务须用授权 API）：
 
-- **示例源 A**：MD5 时间戳 token + AES-ECB 签名请求（最常见的签名类接口）
-- **示例源 B**：guest 授权 + AES-GCM/XChaCha 加密载荷 + 纯算法设备指纹（加密类接口）
-- **示例源 C**：B站有声（Cookie 风控预热 + Wbi 签名 + 防盗链 Referer 头）——  
-  **完整可运行的源**在 [abts-bili/](abts-bili/) 目录，遇到 Web API 类站点直接抄它
+- **示例源 A**：按服务方文档签名 + 加密请求体（签名类授权接口）
+- **示例源 B**：服务方令牌授权 + 加密载荷（加密类接口）
+- **示例源 C**：授权 Web API 匿名案例（宿主托管鉴权 + 按文档签名）——  
+  **完整可运行的源**在 [case-study-audio-api/](case-study-audio-api/) 目录
 
 从[空白模板](_template.js)或[最小示例包](demo-source/)开始，使用前请替换示例地址。需要离线测试分页时可用[通用分页示例](paged-source/)。
 
@@ -50,13 +50,13 @@
 ```js
 return 'https://cdn.example.com/a.mp3';                          // ① 纯URL:无特殊头,与旧版行为一致
 return { url: 'https://cdn.example.com/a.mp3' };                 // ② 对象:等价于①
-return {                                                          // ③ 防盗链CDN:拉流要带请求头
-  url: 'https://upos-sz-mirror08c.bilivideo.com/...m4s',
-  headers: { Referer: 'https://www.bilibili.com/' },
+return {                                                          // ③ 授权CDN要求特定请求头
+  url: 'https://cdn.example.com/...m4s',
+  headers: { Referer: 'https://example.com/' },
 };
 ```
 
-形态③解决"CDN 防盗链"类站点（B站/部分网盘直链等）：这类CDN校验请求头（典型是  
+形态③用于服务方授权 CDN 要求特定请求头的场景：这类 CDN 校验请求头（典型是  
 `Referer`），播放器直接拉流会 403。脚本在 audio 里把头一起返回，播放器拉流时自动  
 带上——**头只作用于该源该章的拉流请求，不会影响其他源**。头名/值会做 CRLF 注入过滤，  
 非法头被静默丢弃。需要 UA/Cookie 的站点写法相同：`headers: { Referer: '...', 'User-Agent': '...', Cookie: '...' }`。
@@ -76,7 +76,7 @@ return {                                                          // ③ 防盗�
 
 ---
 
-## 二、示例源 A：MD5 token + AES-ECB 签名
+## 二、示例源 A：按文档签名 + 加密请求体
 
 这类接口的典型流程：请求带 `time` 秒级时间戳 + `md5(密钥前缀 + 时间戳)` 动态 token；  
 音频接口要求把参数 JSON 用 AES-128-ECB 加密后 base64 放进 query。
@@ -99,7 +99,7 @@ return {                                                          // ③ 防盗�
   }
 ```
 
-### 2. 搜索：动态 token
+### 2. 搜索：按文档生成签名/令牌
 
 Python 原型：
 
@@ -161,7 +161,7 @@ async search(params) {
 - 直播章节（电台 / 电视直播）`duration` 填 `0`：App 会按直播处理——不显示进度条、
   不记录播放位置。填了时长反而会被当成点播，出现进度来回跳的假象。
 
-### 4. 音频：AES-ECB 加密请求体
+### 4. 音频：加密请求体（按服务方文档）
 
 Python 原型：
 
@@ -197,161 +197,37 @@ throw new Error('未找到音频URL');
 
 ---
 
-## 三、示例源 B：guest 授权 + 加密载荷 + 设备指纹
+## 三、示例源 B：服务方令牌授权 + 加密载荷
 
-这类接口的典型流程：请求体和响应体都要加解密（请求用 AES-GCM 封包，响应用  
-XChaCha20-Poly1305 解包）；首次调用需要用纯算法生成的设备指纹换取访客凭证；  
-凭证过期（401/403）自动刷新重试。
+有些授权 API 用服务方发放的令牌（token）鉴权，响应载荷可能加密。通用流程：
 
 ### 1. 载荷加解密
 
-```js
-// 请求封包：[0x02] + 12字节随机nonce + reverse(GCM密文+tag) 的 hex
-function encryptPayload(plaintextBytes) {
-  var nonce = randomBytes(12);
-  var cipherTag = aesGcmEncrypt(KEY, nonce, plaintextBytes);  // 返回 ct||tag
-  return bytesToHex(concatBytes([Uint8Array.of(2), nonce, reverseBytes(cipherTag)]));
-}
+按服务方文档使用沙箱加密原语（AES-GCM / ChaCha20-Poly1305 等）解密响应，密钥来自服务方发放的凭证，不硬编码来源不明的密钥。
 
-// 响应解包：第1字节是版本，[1..25) 是 24 字节 nonce（24 字节 → 自动走 XChaCha20）
-function decryptPayload(hex) {
-  var payload = hexToBytes(hex);
-  var nonce = payload.subarray(1, 25);
-  var body = payload.subarray(25);
-  if (payload[0] === 2) body = reverseBytes(body);
-  return chacha20Poly1305Decrypt(KEY, nonce,
-    concatBytes([body.subarray(0, body.length - 16), body.subarray(body.length - 16)]));
-}
-function decryptJson(hex) { return JSON.parse(bytesToUtf8(decryptPayload(hex))); }
-```
+### 2. 令牌获取与缓存
 
-要点：`aesGcmEncrypt(KEY, nonce, data)` 的密钥/nonce 收 `Uint8Array`，返回拼好  
-`ct||tag` 的 `Uint8Array`；`chacha20Poly1305Decrypt` 识别 12 字节（ChaCha20）与  
-24 字节（XChaCha20）nonce；字节工具用 `hexToBytes/bytesToHex/utf8ToBytes/bytesToUtf8`。
+用服务方文档规定的方式换取令牌，缓存到 `getPref/setPref`，过期后按文档刷新。不得伪造设备指纹或批量注册账号规避访问控制。
 
-### 2. 设备指纹（非标准 SM4 变体）
+### 3. 401/403 自动重试 + 参数反查
 
-有些 app 用**自有魔改分组加密**生成设备指纹（S 盒轮函数像 SM4，但密钥扩展与状态轮转  
-被改过）。这类算法**必须在脚本里忠实复现原实现**，不能用宿主的 `sm4EcbEncrypt`  
-（那是 GB/T 标准 SM4，给正常接口用的）。照抄原 Python/参考实现的三段即可：
+令牌失效时刷新一次并重试；仍失败则抛错提示用户重新登录，不要无限重试或绕过校验。
 
-- SBOX / 轮常数表**原样照抄**（逆向算法常有实现差异，以"能跑通的原脚本"为准）；
-- `struct.pack/unpack("<I")` 换成手写的 `le32()`（小端取 4 字节）与逐字节写入；
-- 时间戳字符串（如 `yyyy/MM/dd HH:mm:ss`）用 `new Date()` 手工拼接。
+## 三·五、示例源 C：授权 Web API（匿名案例）
 
-### 3. guest 授权与凭证缓存
+完整可运行案例见 [case-study-audio-api/](case-study-audio-api/)：占位域名、本地 mock、搜索/详情/章节/播放地址全流程。
 
-```js
-var credCache = null;
-async function getCredentials(force) {
-  if (!credCache || force) credCache = await refreshCredentials();
-  return credCache;
-}
+### 1. 鉴权：宿主托管登录态
 
-async function refreshCredentials() {
-  var dfp = genDfp();                                   // 纯算法指纹，每次可新生成
-  var resp = await http.post(BASE + '/auth/guest', {
-    headers: { 'User-Agent': UA, Cookie: dfp, ... },
-    body: encryptPayload(utf8ToBytes('{}')),
-    timeoutMs: 15000,
-  });
-  if (resp.status !== 200) throw new Error('授权失败: HTTP ' + resp.status);
-  var token = decryptJson(JSON.parse(resp.body).payload).auth_token;
-  var session = parseSessionCookie(resp.headers['set-cookie']);  // 响应头键都是小写
-  return { token: token, session: session, dfp: dfp };
-}
-```
+用户在宿主内登录后，同域请求自动注入登录态，脚本不读取、不拼接 Cookie 原文。`cookies(url)` 已废弃，迁移方法见 [sandbox-api.md](sandbox-api.md)。
 
-要点：Python `requests` 自动解 gzip，`http` 桥同样自动处理——**不要**手动设  
-`Accept-Encoding` 头。
+### 2. 签名：按服务方文档生成
 
-### 4. 401/403 自动重试 + 参数反查
+授权 API 若要求签名，按服务方公开文档实现（参数排序、摘要算法、密钥来源以文档为准），不在套件中提供任何真实平台的签名算法。
 
-```js
-async function postEncrypted(url, bodyBytes) {
-  var cred = await getCredentials();
-  var resp = await http.post(url, { headers: authHeaders(cred), body: encryptPayload(bodyBytes) });
-  if (resp.status === 401 || resp.status === 403) {
-    cred = await getCredentials(true);                  // 凭证失效：刷新后重试一次
-    resp = await http.post(url, { headers: authHeaders(cred), body: encryptPayload(bodyBytes) });
-  }
-  if (resp.status !== 200) throw new Error(url + ' 失败: HTTP ' + resp.status);
-  return resp;
-}
+### 3. 播放地址：audio 返回 `{url, headers}`
 
-// 播放接口若只认"集序号"而非章节 id，就用 chapters 阶段透传来的 order；
-// 没有时再拉一次章节列表反查（逻辑同原脚本的 _chapter_id_to_idx）。
-```
-
----
-
-## 三·五、示例源 C：B站有声（Web API + Wbi 签名 + 防盗链 Referer 头）
-
-**完整可运行的参考实现在 [abts-bili/](abts-bili/) 目录**（与哔哩听书APP同源接口），这里讲清它  
-用到的三个通用技术点，遇到同类站点照抄套路即可。
-
-### 1. 会话预热：先"种 Cookie"再调接口
-
-不少站点（B站尤甚）用 Cookie 风控：没有 `buvid3/buvid4` 这类设备 Cookie，接口直接  
-412。做法是首次请求前先访问一次主页拿 Set-Cookie，把要紧的头收割进本地状态，之后  
-每个请求带上：
-
-```js
-var cookies = {};                       // 模块级缓存,进程存活期内复用
-function harvestCookies(headers) {      // set-cookie 会被 http 桥用 ", " 拼成一个字符串
-  var sc = headers && headers['set-cookie']; if (!sc) return;
-  ['buvid3', 'buvid4'].forEach(function (n) {
-    var m = sc.match(new RegExp('(?:^|[,;\\s])' + n + '=([^;,\\s]+)'));
-    if (m) cookies[n] = m[1];
-  });
-}
-async function ensureSession() {
-  if (cookies.buvid3 && cookies.buvid4) return;
-  var r1 = await http.get('https://www.bilibili.com/', { headers: { 'User-Agent': UA } });
-  harvestCookies(r1.headers);
-  var r2 = await http.get('https://api.bilibili.com/x/frontend/finger/spi', { headers: baseHeaders() });
-  var j = JSON.parse(r2.body);
-  if (j.code === 0 && j.data) { cookies.buvid3 = j.data.b_3; cookies.buvid4 = j.data.b_4; }
-}
-```
-
-要点：**请求必须带浏览器 UA**（SDK 默认 UA 会 412）；连续请求间留 ≥300ms 间隔，防止触发风控。
-
-### 2. Wbi 签名：参数排序 + md5
-
-B站的搜索/取流接口要求 `w_rid`/`wts` 两个签名参数（公开算法，见 bilibili-API-collect）：
-从 `/x/web-interface/nav` 拿 `img_key/sub_key` → 按固定重排表取 32 位 `mixin_key` →  
-参数里加 `wts`（秒级时间戳）、排序、剔除 `!'()*` → `w_rid = md5(排序后query + mixin_key)`。
-沙箱自带 `md5Hex`，几十行搞定，完整实现在 `abts-bili/abts.js` 的 `wbiSign()`。
-
-### 3. 防盗链 CDN：audio 返回 `{url, headers}`（本示例的核心）
-
-B站音频直链（upos 镜像）拉流必须带 `Referer: https://www.bilibili.com/`，否则 403。  
-这是 `{url, headers}` 契约的典型场景：
-
-```js
-async audio(params) {
-  var body = await apiGet('/x/player/wbi/playurl', {          // Wbi 签名接口
-    bvid: params.bookId, cid: params.chapterId,
-    qn: '80', fnval: '4048', fnver: '0', fourk: '1',
-    try_look: '1', gaia_source: 'prefer-ua',
-  }, { useWbi: true });
-  var tracks = body.data.dash.audio || [];
-  var best = tracks.slice().sort(function (a, b) { return b.bandwidth - a.bandwidth; })[0];
-  return {
-    url: best.base_url,                                        // m4s 音频直链
-    headers: { Referer: 'https://www.bilibili.com/' },         // 播放器拉流时自动带上
-  };
-}
-```
-
-要点：
-
-- 头是**拉流时**由播放器附上的，不是脚本自己去下载音频——脚本只负责"告诉播放器要带什么"；
-- 不需要头的站点返回纯字符串即可，两种写法可以共存（老脚本零改动）；
-- 直链有时效（几小时），失效后播放器会自动让脚本重新解析一次，无需自己缓存。
-
----
+服务方授权 CDN 若要求特定请求头，按文档在 audio 阶段返回 `{url, headers}`，播放器拉流时自动携带。不得用此方式绕过付费墙、访问控制或防盗链等技术措施。
 
 ## 三·六、推荐位（发现页）与缓存
 
@@ -523,121 +399,33 @@ async audio(params) {
 
 ---
 
-## 三·八、登录（账号态与 Cookie 共享）
-
-付费章节、会员内容、需要账号的搜索接口，都要先把用户的登录态拿进来。
-做法是在 `registerSource` 里声明三个字段 + 实现一个 `checkLogin()`，**`.jdr` 格式不用改**，
-manifest 里给源加上 `"login"` 能力即可（不写 `login` 也能用，只是插件页不显示登录按钮）。
+## 三·八、登录（宿主托管鉴权）
 
 ### 1. 契约
 
-```js
-registerSource({
-  id: 'mysource',
+manifest 声明 `login` 能力并提供 `loginUrl` 与 `checkLogin()`；用户在宿主 WebView 内完成登录，登录态由宿主按源隔离托管。
 
-  loginUrl: 'https://example.com/login',        // 手机版登录页，App 内 WebView 打开
-  loginDesktop: false,                           // 该页面需要桌面 UA 才正常渲染时设 true
-  loginAltUrl: 'https://example.com/login?web',  // 可选：备用页（一般填电脑版）
+### 2. 登录态自动注入，不用自己拼
 
-  async checkLogin() {
-    const resp = await http.get('https://example.com/api/me', { timeoutMs: 15000 });
-    if (resp.status !== 200) throw new Error('还没有登录');
-    const me = JSON.parse(resp.body);
-    if (!me || !me.nickname) throw new Error('还没有登录');
-    return me.nickname;      // 返回字符串 ⇒ 插件页显示「已登录 <昵称>」
-  },
-})
-```
-
-- `checkLogin` 也可以 `return true`（不显示昵称），**抛错即判定未登录**，错误文案会原样显示给用户。
-- 用户点右上角「完成登录」时：宿主先 `CookieManager.flush()`，再把该页面的 Cookie 头交给引擎，
-  由 `checkLogin` 用来请求「当前用户」接口。**密码永远不经过宿主**，宿主只读 Cookie。
-- `loginAltUrl` 存在时，登录页顶部会出现「电脑版 / 手机版」切换，并自动配桌面 UA。
-  用于对抗「打开 App 才给登录」的站点 —— 这类站点的电脑版页面通常还能登。
-  另外宿主会自动隐藏页面上文字含「APP 授权登录 / 打开 APP」的浮层，避免它盖住真正的登录按钮。
-
-### 2. Cookie 自动注入，不用自己拼
-
-登录成功后，该源的 Cookie 会按 **源 id 隔离**存起来（A 源读不到 B 源的），
-之后同一源的所有 `http.get / http.post` **自动带上**，包括：
-
-- 只按域名和路径匹配，不会发给无关站点
-- 服务端 `Set-Cookie` 会写回，所以会话轮换不用管
-- 脚本里显式写了 `Cookie` 头时，**以脚本为准**（不会被罐里的覆盖）
-
-需要手动读 Cookie（比如放到 query 或签名里）时用：
-
-```js
-const cookie = cookies('https://example.com/');   // 同步，返回 'a=1; b=2' 或 ''
-```
+同域 `http.get/post` 自动注入登录态，脚本永远看不到 Cookie 原文。已废弃的 `cookies(url)` 原文读取禁止新源使用，迁移对照见 [sandbox-api.md](sandbox-api.md)。
 
 ### 3. 持久化设置：`getPref` / `setPref`
 
-长时间运行的 token（蜻蜓 FM 这类需要续期的）不要塞进 `cookies`，用设置项存：
-
-```js
-const saved = getPref('token');            // 同步，未设置返回 null
-if (!saved) {
-  const token = await loginByApi();
-  setPref('token', token);                 // 传 null 删除
-}
-```
-
-三个函数在**旧版宿主上不存在**，脚本要么 `typeof` 判断，要么放在 `checkLogin` 里——
-登录页本身只在声明了 `loginUrl` 的源上出现，不会影响老用户。
-
-```js
-if (typeof cookies === 'function') {
-  const c = cookies(HOST);
-}
-```
+只存服务方发放的令牌与用户偏好，不存账号密码，不把令牌发送到声明域名之外。
 
 ### 4. 三个高频坑
 
-| 现象 | 原因 / 处理 |
-|---|---|
-| 网页里明明登录了，`checkLogin` 却报未登录 | 登录页在 `m.example.com`、校验接口在 `www.example.com`。宿主已按可注册域（`example.com`）存 Cookie，若仍失败，确认接口是同一主域；跨主域（如 `example.com` ↔ `example.net`）本来就共享不了 |
-| 播放地址解密失败 `Illegal base64 character 0x5f` | 密文是 **URL-safe base64**（含 `-` / `_`）。宿主已同时支持两种字母表，但如果你自己在外层又 `base64Decode` 了一次，要先把 `-` `_` 换成 `+` `/` |
-| AES 密钥对不上 | 站点给的 key 常是 **hex 串**，要 `aesEcbDecrypt(url, hexToBytes(KEY))`；直接传字符串时宿主会按 UTF-8 文本处理 key，结果完全不同 |
+- 未登录时授权接口返回 401：抛错提示登录，不要尝试绕过。
+- 登录态过期：引导用户重新登录，不要伪造凭证。
+- 日志脱敏：不得记录账号、令牌、Cookie。
 
-### 5. 付费/会员章节怎么标
+### 5. 受限章节怎么标
 
-章节接口一般会返回 `isFree` / `isAuthorized` / `price` / `displayPrice`，源可以把它们拼进标题：
-
-```js
-const needPay = t.isFree === false && t.isAuthorized === false;
-const price = t.displayPrice ? String(t.displayPrice).replace('/集', '') : '';
-title: (needPay ? `[${price || '付费'}] ` : '') + t.title,
-```
-
-**注意用 `=== false` 而不是 `!t.isFree`**：有的接口对已登录用户返回精简结构，字段直接缺失，
-`!undefined` 为 `true` 会把所有章节误判成免费。另外优先选字段最全的那个接口做主接口。
+付费/会员章节按服务方返回的权限字段标记；用户无访问权时只展示信息，不提供绕过播放。
 
 ### 6. 加密原语补充：AES-CBC 与 RSA
 
-`aesEcbEncrypt/Decrypt` 之外，宿主还提供 CBC 与无填充 RSA，够拼出网易云 `weapi` 这类签名：
-
-```js
-const iv = utf8ToBytes('0102030405060708');
-
-// AES-CBC（PKCS#5），第三个参数是 IV
-const cipher = aesCbcEncrypt(utf8ToBytes(JSON.stringify(payload)), utf8ToBytes(key), iv);
-const b64 = base64Encode(cipher);              // 送接口的 params
-const plain = bytesToUtf8(aesCbcDecrypt(cipher, keyBytes, iv));
-
-// RSA 无填充（m^e mod n），modulus / exponent 都用 hex
-const block = rsaEncrypt(utf8ToBytes(reversedSecret), MODULUS_HEX, '010001');
-const encSecKey = bytesToHex(block);           // 长度 = 模数字节数 × 2
-```
-
-`weapi` 的组成就是：`CBC(text, 预设key) → base64 → CBC(上式, 随机16位key) → base64` 作 `params`，
-`RSA(随机key 反转)` 作 `encSecKey`。宿主只给原语，拼装留在脚本里。
-
-> 不过网易云有一条更省事的路：旧版明文接口 `https://music.163.com/api/search/get?type=1009`
-> （电台搜索）、`/api/dj/program/byradio`（节目）、`/api/song/enhance/player/url`（播放地址）
-> 目前仍然可用且**不需要登录、不需要 weapi**，第三方源优先用它。
-
----
+沙箱提供 `aesCbcEncrypt/Decrypt` 与 `rsaEncrypt`，仅按服务方文档使用，密钥来自授权凭证。
 
 ## 三·九、HTML 站点（没有 JSON 接口时）
 
@@ -734,7 +522,7 @@ return out;
 
 - **单页 `limit` 有服务端硬上限**：请求超出上限的值（实测某接口 `limit=200/500`
   均如此），很多接口**不报错、直接返回空 body**——静默失败，不会走你的错误分支。
-  抓包确认真实上限后写死，不要自己往上加。
+  按服务方文档确认上限后写死，不要自己往上加。
 - **空响应 ≠ 翻完了**：限流常表现为"连续第 N 次请求返回空 body"，而非 4xx/5xx。
   上面例子的逻辑：空页 → 最多重试 3 次（每次 `sleep` 几秒）→ 仍空则**已有数据就
   当翻完**（让用户至少能听前面的）、一条没有才抛错提示稍后再试。
@@ -866,10 +654,10 @@ kotlin scripts/pack_jdr.main.kts my-source my-source.jdr
 | 章节只显示前 30 / 50 集            | 未声明分页能力的源需一次返回完整列表；分页源检查 `chapterPaging`、返回对象和 `nextCursor`，仅显示当前窗口是预期行为（见「3. 章节」） |
 | 章节透传字段拿不到                 | 确认上一阶段返回对象里确实带了该字段（透传缓存只在进程内，脚本要做兜底）                                 |
 | 证书报错                      | 源站证书链损坏时在 manifest 加 `"allowInsecure": true`（只影响该包）                  |
-| 播放时 403 / 搜索有结果但无法播放      | CDN 防盗链：audio 改返回 `{url, headers:{Referer:...}}`（见示例源 C），release 版看不了脚本日志，需 debug 版排障 |
+| 播放时 403 / 搜索有结果但无法播放      | 检查授权与请求头：按服务方文档在 audio 返回 `{url, headers}`（见示例源 C），release 版看不了脚本日志，需 debug 版排障 |
 | 日志只拉了清单几 KB 就没声          | audio 返回的是 m3u8 但没被识别为 HLS：确认 **URL 路径**以 `.m3u8` 结尾（`?file=x.m3u8` 这种 query 里的后缀不算） |
 | HLS 能拉清单但分片/key 报 403     | 分片或 key 在另一个主域，headers 不下发：把 key 放回清单同域/相对路径，或在 `headers` 里补齐该 CDN 需要的 Referer/Cookie |
 | 直播播放时进度来回跳              | 源是直播流（清单无 `#EXT-X-ENDLIST`）：新版 App 会自动显示「直播中」并隐藏进度条；确认 `chapters` 的 `duration` 填了 `0` |
-| 接口 412 / 搜出来全是空           | 站点 Cookie 风控：先访问主页预热 Cookie（见示例源 C 第 1 点），并确认 UA 是浏览器 UA、请求间隔 ≥300ms  |
+| 接口 412 / 搜出来全是空           | 检查鉴权与频率：确认已登录、请求间隔符合服务方文档，不要尝试绕过校验  |
 | 想看请求长什么样                  | 脚本里 `log(url)`、`log(resp.body.slice(0, 200))`，Logcat 过滤 `jdr:`（**debug 版 APK 才有**） |
 | 章节拉到一半就断，或报「列表拉取失败」     | 分页接口限流：连续请求后返回空 body（静默失败，不是报错）。按「三·十」在循环里加 `await sleep(...)` 降速，空页先重试几次再判定到底；单页 `limit` 别超过服务端上限 |

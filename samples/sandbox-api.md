@@ -1,6 +1,6 @@
 # QuickJS 沙箱 API 速查
 
-脚本运行在设备内的 QuickJS 中。不要依赖浏览器 DOM、`fetch`、Node 模块或定时器。下表列出源脚本可直接使用的函数。加密参数、HTML 选择器和登录示例见[开发指南](extension-dev-guide.md)。
+脚本运行在设备内的 QuickJS 中。不要依赖浏览器 DOM、`fetch`、Node 模块或定时器。下表列出源脚本可直接使用的函数。加密参数、HTML 选择器和登录示例见[开发指南](extension-dev-guide.md)。合规与隐私要求见[LEGAL_AND_PRIVACY.md](LEGAL_AND_PRIVACY.md)。
 
 ## 网络与页面
 
@@ -22,7 +22,7 @@ const data = JSON.parse(res.body)
 | `await sleep(ms)` | 请求间隔，0–5000 毫秒 |
 | `timestamp()`、`timestampMs()` | 秒、毫秒时间戳 |
 | `log(...args)` | 输出调试信息，避免记录账号和授权信息 |
-| `cookies(url)` | 读取宿主提供的当前源 Cookie，未提供时为空串 |
+| ~~`cookies(url)`~~ | **已废弃**：原文暴露登录 Cookie 给源脚本有账号安全风险，新源禁止使用，见下文宿主托管鉴权 |
 | `getPref(key, defaultValue)`、`setPref(key, value)` | 同步读写字符串设置。空值读取时回退到默认值 |
 
 ## 编码和计算
@@ -39,3 +39,24 @@ const data = JSON.parse(res.body)
 | 其他 | `sm4EcbEncrypt(data, key)`、`sm4EcbDecrypt(data, key)`、`rsaEncrypt(data, modulusHex, exponentHex)` |
 
 离线 Node 测试只提供注册、模拟 HTTP、时间戳、URL 编解码、空日志和无等待的 `sleep`。调用其他桥接函数的源需在目标 App 验证。HTTP 模拟按方法和 URL 匹配，不区分 POST 正文。
+
+
+## 登录态：宿主托管鉴权（替代 cookies(url)）
+
+`cookies(url)` 把登录 Cookie 原文交给源脚本，脚本可解析账号标识、拼接请求头甚至外传，存在账号被盗风险，已标记废弃。
+
+替代写法：源脚本在 manifest 中声明需要登录与访问域名，用户在宿主内完成登录后，宿主对同域 `http.get/post` 自动注入登录态；脚本只发普通请求，永远看不到 Cookie 原文。
+
+```js
+// 新写法：什么都不用拼，宿主自动注入同域登录态
+const res = await http.get('https://api.example.com/v1/me')
+```
+
+老源迁移对照：
+
+| 老写法 | 新写法 |
+| --- | --- |
+| `cookies(url)` 读原文后解析账号标识 | 删除；需要用户信息时调服务方授权的用户信息接口 |
+| 手动拼 `Cookie` 请求头 | 删除；宿主同域自动注入 |
+| 判断是否登录看 Cookie 是否含某字段 | 调授权接口，按返回状态判断（如 401 视为未登录） |
+| 把令牌存 `setPref` 续期 | 优先宿主托管；确需自存时只存服务方发放的令牌且不得外传 |
