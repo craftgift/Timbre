@@ -237,7 +237,7 @@ p{text-wrap:pretty}
 .foot nav a{color:var(--ink-2)}
 .foot nav a:hover{color:var(--ink)}
 
-/* 5.0 导航与使用说明 */
+/* 5.2 导航与使用说明 */
 .brand{white-space:nowrap}
 .brand-version{font:11px/1 var(--mono);letter-spacing:0;color:var(--accent);border:1px solid var(--line-2);border-radius:6px;padding:4px 6px}
 .nav a{display:inline-flex;align-items:center;min-height:44px;white-space:nowrap}
@@ -279,7 +279,7 @@ p{text-wrap:pretty}
 .changes-context{margin-top:20px;font-size:14px;color:var(--ink-2)}
 .release-history{margin-top:48px;border:1px solid var(--line-2);border-radius:20px;padding:0 28px}
 .release-history summary{cursor:pointer;padding:22px 0;font-weight:600}
-.history-grid{display:grid;grid-template-columns:1fr 1fr;gap:36px;padding:4px 0 28px;color:var(--ink-2);font-size:14px}
+.history-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;padding:4px 0 28px;color:var(--ink-2);font-size:14px}
 .history-grid h3{color:var(--ink);font-size:17px}
 .history-grid time{display:block;margin-top:4px;font:12px/1.5 var(--mono);color:var(--ink-3)}
 .history-grid ul{margin:16px 0;list-style:disc;padding-left:18px}

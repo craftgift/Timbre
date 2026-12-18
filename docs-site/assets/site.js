@@ -64,7 +64,7 @@
     });
   });
 
-  // The 5.0 guide and the version of the published Android APK are independent.
+  // The 5.2 guide and the version of the published Android APK are independent.
   fetch('https://api.github.com/repos/kxdebug/Timbre/releases?per_page=100')
     .then(function (response) {
       if (!response.ok) throw new Error(response.status);
