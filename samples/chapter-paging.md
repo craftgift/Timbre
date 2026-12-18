@@ -52,4 +52,4 @@ async chapters(params) { // {bookId, page, size, cursor?, ...搜索附加字段}
 
 未声明 `chapterPaging` 的旧源继续返回完整章节数组，接收 `size=0`，无需修改。如果同一包要兼容旧宿主，脚本可以在 `params.size === 0` 时返回完整数组，新分页能力需新版宿主支持。
 
-不依赖网络、可执行测试的最小模板见 [paged-source/](paged-source/)。QQ 音乐只是使用此协议的一个示例，细节见 [qqmusic/chapter-paging.md](qqmusic/chapter-paging.md)。
+不依赖网络、可执行测试的最小模板见 [paged-source/](paged-source/)。匿名案例见 [case-study-audio-api/](case-study-audio-api/)。

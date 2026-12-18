@@ -16,7 +16,7 @@ python scripts/validate_jdr.py music.jdr
 ## 🤖 AI 一键编写接口源
 
 不想手写？把下面的提示词**整段复制**给任意 AI（ChatGPT / Claude / Gemini 等），并在末尾追加你目标站点的  
-**接口信息**（抓包或接口文档：搜索/章节/音频三个接口的 URL、方法、参数、请求头、签名加密算法、响应 JSON 示例），  
+**接口信息**（服务方授权的接口文档：搜索/章节/音频三个接口的 URL、方法、参数、请求头、签名方式、响应 JSON 示例），  
 AI 会直接产出 `manifest.json` + 源脚本两个文件，按 [三步上手](#三步上手) 打包导入即可。  
 写好后建议先用下方「AI 一键验证」提示词实测一遍再导入。
 
@@ -71,7 +71,7 @@ AI 会直接产出 `manifest.json` + 源脚本两个文件，按 [三步上手](
     或 { url: 'https://...' }
     或 { url: 'https://...', headers: { Referer: '...', 'User-Agent': '...' } }
     或 { url: 'https://.../index.m3u8', headers: { Referer: '...' } }   // HLS 播放列表
-  第三、四种用于防盗链 CDN 站点：这些头由播放器在拉流时自动携带，脚本不要自己下载音频。
+  第三、四种用于服务方授权 CDN 要求特定请求头的场景：这些头由播放器在拉流时自动携带，脚本不要自己下载音频；不得绕过访问控制。
   url 路径以 `.m3u8` 结尾时播放器按 HLS 拉分片、解密 AES-128 密钥，headers 会同时作用于
   清单、分片和 key 请求（详见开发指南「三·七、HLS 播放列表」）。
 - subtitles 入参 { bookId, chapterId }（已合并 chapters 返回的自定义字段）——可选阶段，
@@ -134,10 +134,10 @@ AI 会直接产出 `manifest.json` + 源脚本两个文件，按 [三步上手](
    search ← data.bookData[] 的 id/bookTitle；audio ← 根层 src），便于我人工核对。
 5. 只输出两个文件的完整代码（用注释或文件名标注哪个是哪个），不要输出解释性文字。
 
-========== 接口信息（抓包/文档资料粘贴在下面）==========
+========== 接口信息（接口文档/文档资料粘贴在下面）==========
 
 （在这里粘贴：站点首页地址、搜索/章节/音频接口的完整 URL、请求方法与参数、
-请求头、签名或加密算法说明；每个接口再附一条抓包到的完整响应 JSON（Response 原文）。
+请求头、签名或加密算法说明；每个接口再附一条接口文档到的完整响应 JSON（Response 原文）。
 响应示例是字段解析的唯一依据——只给接口不给返回值，AI 只能按常见命名猜，多半会对不上。
 确实给不出响应时，写完务必用「验证提示词」实测一遍。）
 ```
@@ -164,7 +164,7 @@ AI 会直接产出 `manifest.json` + 源脚本两个文件，按 [三步上手](
 【我将提供】
 1. manifest.json、源脚本及引用的推荐配置和脚本，缺清单时先索取，不能猜分页模式
 2. 一个测试用的搜索关键词
-3. （可选）接口抓包/文档资料
+3. （可选）接口接口文档/文档资料
 
 【第一步：静态契约检查】
 - manifest.sources[].id 必须与脚本里 registerSource({ id }) 完全一致
@@ -302,15 +302,15 @@ AI 会直接产出 `manifest.json` + 源脚本两个文件，按 [三步上手](
 
 | 文件                                                            | 说明                                                                  |
 | ------------------------------------------------------------- | ------------------------------------------------------------------- |
-| [extension-dev-guide.md](extension-dev-guide.md)              | **接口源开发指南**（主文档）：如何编写接口（含 Python→JS 对照、加密桥用法、防盗链头）、如何打包 .jdr、如何导入验证、常见坑 |
-| [abts-bili/](abts-bili/)                                      | **完整真实示例**：B站有声源（Cookie 风控预热 + Wbi 签名 + 防盗链 `{url, headers}`）——Web API 类站点的参考模板 |
+| [extension-dev-guide.md](extension-dev-guide.md)              | **接口源开发指南**（主文档）：如何编写接口（含 Python→JS 对照、加密桥用法、授权请求头）、如何打包 .jdr、如何导入验证、常见坑 |
+| [case-study-audio-api/](case-study-audio-api/) | **匿名案例**：授权音频 API 完整流程（搜索/详情/章节/播放地址），占位域名 + 本地 mock 离线可跑 |
+| [LEGAL_AND_PRIVACY.md](LEGAL_AND_PRIVACY.md) | **法律与隐私说明**：源作者责任、授权 API、禁止绕过技术措施、Cookie 处理原则 |
 | [\_template.js](_template.js)                                 | **空白脚本模板**：复制它开始写你自己的接口，注释里有 manifest.json 的完整字段说明                  |
 | [\_template-rank.js](_template-rank.js)                       | **推荐脚本模板**：发现页推荐位怎么写（独立脚本 + 独立 JSON 配置 + 缓存），不注册源                 |
 | [demo-source/](demo-source/)                                  | **最小示例包**：三阶段源 + 独立推荐配置（manifest.json / demo.js / demo_rank.json / demo_rank.js）   |
 | [章节分页](chapter-paging.md) · [分页模板](paged-source/) | 批量、单首及游标续取 |
 | [接口字段契约](source-contract.md) · [沙箱 API](sandbox-api.md) | 入参、返回值、字段别名、宿主全局函数 |
 | [音乐](music-source/) · [推荐流](stream-source/) · [直播](live-source/) · [歌词](lyrics-source/) · [多源](multi-source/) | 离线契约示例 |
-| [QQ 音乐](qqmusic/) · [喜马拉雅](ximalaya/) | 平台参考。QQ 音乐普通包是 0.1.0，0.2.0 的 single 为逐首，windowed 为批量。同包 ID 选一安装 |
 | [兼容矩阵](compatibility.md) · [问题排查](troubleshooting.md) | 能力声明和常见错误 |
 | [包配置模板](_template-manifest.json) · [推荐配置模板](_template-rank.json) · [Schema](schemas/) | 编辑器补全和类型检查 |
 | [静态校验](../scripts/validate_jdr.py) · [离线测试](../scripts/test_source.cjs) | 检查目录或包，模拟 JS 调用 |
@@ -318,7 +318,7 @@ AI 会直接产出 `manifest.json` + 源脚本两个文件，按 [三步上手](
 
 ## 三步上手
 
-1. **写接口**：复制 `_template.js`（或直接以 [abts-bili/](abts-bili/) 为模板），实现  
+1. **写接口**：复制 `_template.js`（或以 [case-study-audio-api/](case-study-audio-api/) 为模板），实现  
    `search / chapters / audio` 三个 `async` 函数。  
    标准字段与三阶段的入参出参，见 [开发指南 · 契约对照](extension-dev-guide.md#一契约对照python-parseparams--js-registersource)。
 2. **配 manifest**：包 id 与源 id 的规则、多接口合一的写法，  
@@ -331,7 +331,7 @@ AI 会直接产出 `manifest.json` + 源脚本两个文件，按 [三步上手](
 
 复制模板到 samples 的子目录时，将两份 JSON 分别命名为 `manifest.json`、`yourrank.json`，将两个 JS 文件命名为 `yoursource.js`、`yourrank.js`。把 `$schema` 的 `./schemas/` 改为 `../schemas/` 或移除该字段。无需推荐时删除 `recommenderConfig` 和两份推荐文件。demo-source 的 API 为示意地址。
 
-发布开发套件前检查 `git status --short -uall -- samples scripts`。确认文档、Schema、模板、示例源码和测试工具均已纳入交付范围。逐一核对平台示例的分发范围，未随包提供时同步调整导航。不要把本地旧包混入新包。
+发布开发套件前检查 `git status --short -uall -- samples scripts`。确认文档、Schema、模板、示例源码和测试工具均已纳入交付范围。逐一核对示例的分发范围，未随包提供时同步调整导航。不要把本地旧包混入新包。
 
 ## 音频返回的三种形态（重要）
 
@@ -339,11 +339,9 @@ AI 会直接产出 `manifest.json` + 源脚本两个文件，按 [三步上手](
 | --- | --- |
 | `return 'https://...mp3'` | 普通CDN:无特殊请求头 |
 | `return { url: 'https://...' }` | 等价于上一种 |
-| `return { url: '...', headers: { Referer: '...' } }` | **防盗链CDN**(B站等):拉流时播放器自动带上头 |
+| `return { url: '...', headers: { Referer: '...' } }` | 服务方授权 CDN 要求特定请求头时:拉流时播放器自动带上头 |
 
-遇到"搜索正常但播放 403"的站点，就是最后一种：参考 [abts-bili/abts.js](abts-bili/abts.js) 的  
-audio 阶段，把站点要求的 Referer/UA/Cookie 放进 `headers` 一起返回，其余交给播放器。  
-完整说明见 [开发指南 · 示例源C](extension-dev-guide.md#三五示例源-cb站有声web-api--wbi-签名--防盗链-referer-头)。
+服务方授权的 CDN 若要求特定请求头，按其文档把 Referer/UA 等放进 `headers` 一起返回，其余交给播放器；不得用此方式绕过访问控制。完整说明见 [开发指南 · 示例源 C](extension-dev-guide.md)。
 
 ## 推荐位（发现页）
 
@@ -389,7 +387,7 @@ globalThis.__rec_hot = async function (params) {
   （例如番茄榜单每页 16 条）必须写，否则第一页就会被判定为最后一页。
   - 必须等于真实条数：写大了会第一页就停，写小了会把一页拆成两页且 `offset` 错位；
   - `-1` 表示页大小不确定，宿主翻到空页/整页重复为止（最多 200 页），但它**不修 `offset`**，
-    页大小固定但未知时仍应抓包确认后写死；
+    页大小固定但未知时仍应按服务方文档确认后写死；
   - `0` 或不写 = 沿用 30。
 - 老的写法 `"recommenders": [...]` 直接内联在 manifest 里仍可用，两种二选一
 
@@ -408,9 +406,9 @@ globalThis.__rec_hot = async function (params) {
   `sm4EcbEncrypt/Decrypt` · `rsaEncrypt(data, modulusHex, exponentHex)`（无填充，输出模数同长）
 - 杂项：`randomBytes` `timestamp` `timestampMs` `urlEncode/Decode` `log` `sleep(ms)`（0–5000，限速/延时用）
 - 抓取：`htmlSelect(html, {list, fields, base})` `htmlText(html)` —— 没有 JSON 接口的站点用它
-- 账号：`cookies(url)` `getPref(key)` `setPref(key, value)`（**同步**，旧主机上没有，调用前 `typeof` 判断）
+- 账号：登录态由宿主托管注入（`cookies(url)` 已废弃）；`getPref(key)` `setPref(key, value)`（**同步**，旧主机上没有，调用前 `typeof` 判断）
 
-## 登录（需要账号才能听付费/会员内容时）
+## 登录（需要账号访问已授权内容时）
 
 在 `registerSource` 里加三个字段 + 一个 `checkLogin()`，manifest 的 `capabilities` 里写 `"login"`，
 插件页那一行就会出现「登录」按钮：
@@ -431,14 +429,14 @@ registerSource({
 })
 ```
 
-登录成功后宿主把 WebView 的 Cookie 按 **源 id 隔离**存进 Cookie 罐，之后该源的
-`http.get/post` 自动带上（脚本显式写的 `Cookie` 头优先）。需要手动取 Cookie 用
-`cookies(url)`；需要存续期 token 用 `getPref/setPref`。
+登录成功后宿主按 **源 id 隔离**托管登录态，之后该源同域 `http.get/post` 自动注入，
+脚本不读取、不拼接 Cookie 原文（`cookies(url)` 已废弃，见 [sandbox-api.md](sandbox-api.md)）。
+需要存服务方发放的续期令牌时用 `getPref/setPref`，且不得外传。
 
-`loginAltUrl` 存在时登录页会多一个「电脑版 / 手机版」切换，用来对付「不下载 App 不让登录」的站点。
+`loginAltUrl` 存在时登录页会多一个「电脑版 / 手机版」切换，适配服务方提供的不同登录页。
 
 完整契约、Cookie 匹配规则、AES 密钥编码等坑，见
-[开发指南 · 登录](extension-dev-guide.md#三八登录账号态与-cookie-共享)。模板见
+[开发指南 · 登录](extension-dev-guide.md)。模板见
 [\_template.js](_template.js) 的登录示例需要替换 URL。无需登录时删除登录相关代码和 `login` 能力。
 
 ## 注意事项

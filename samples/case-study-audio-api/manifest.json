@@ -1,0 +1,1 @@
+{"allowInsecure":false,"author":"Timbre","description":"占位域名演示搜索/详情/章节/播放地址解析完整流程，本地 mock 可离线跑通；接入真实服务时须使用服务方授权的 API 与文档。","homepage":"","id":"com.example.casestudy","name":"匿名案例：授权音频 API","sources":[{"capabilities":["search","chapters","audio"],"description":"匿名教学案例，不对应任何真实平台","id":"casestudy","name":"案例源","script":"source.js"}],"version":"1.0.0"}
