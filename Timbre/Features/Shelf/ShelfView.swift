@@ -280,6 +280,11 @@ struct ShelfView: View {
       Button("音乐源更新 · 替换列表", role: .destructive) { refresh(book, replace: true) }
       Button("取消", role: .cancel) {}
     } message: { _ in Text("音乐源更新会从第一页重新开始，移除已失效的章节和对应书签。") }
+    .onReceive(NotificationCenter.default.publisher(for: .mediaBackupRestored)) { _ in
+      folders.names = UserDefaults.standard.stringArray(forKey: "shelf.names") ?? []
+      folders.contents = UserDefaults.standard.dictionary(forKey: "shelf.groups") as? [String:String] ?? [:]
+      podcasts.feeds = PodcastSubscriptions().feeds
+    }
     .onReceive(NotificationCenter.default.publisher(for: .davPinned)) { _ in folders.reloadEntries() }
     .onReceive(NotificationCenter.default.publisher(for: .davPlay)) { notification in
       guard let id = notification.object as? String, let book = library.book(withId: id),
