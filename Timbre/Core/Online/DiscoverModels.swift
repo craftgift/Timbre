@@ -61,7 +61,7 @@ struct DiscoverRequest {
   var sourceId: String
   var groupId: String
   var entry: String
-  var script: String
+  var script: SourceProgram
   var companions: [String]
   var allowInsecure: Bool
   var installedAt: Date
