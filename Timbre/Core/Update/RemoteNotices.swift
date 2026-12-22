@@ -15,19 +15,19 @@ enum RemoteNotices {
   // MARK: - 端点（与安卓逐字一致）
 
   private static let announcementEndpoints = [
-    "https://raw.githubusercontent.com/cq10086123/Timbre/main/announcement.txt",
-    "https://cdn.jsdelivr.net/gh/cq10086123/Timbre@main/announcement.txt",
-    "https://fastly.jsdelivr.net/gh/cq10086123/Timbre@main/announcement.txt",
+    "https://raw.githubusercontent.com/kxdebug/Timbre/main/announcement.txt",
+    "https://cdn.jsdelivr.net/gh/kxdebug/Timbre@main/announcement.txt",
+    "https://fastly.jsdelivr.net/gh/kxdebug/Timbre@main/announcement.txt",
   ]
 
   private static let updateEndpoints = [
-    "https://raw.githubusercontent.com/cq10086123/Timbre/main/update.json",
-    "https://cdn.jsdelivr.net/gh/cq10086123/Timbre@main/update.json",
-    "https://fastly.jsdelivr.net/gh/cq10086123/Timbre@main/update.json",
+    "https://raw.githubusercontent.com/craftgift/Timbre/Timbre_b/update.json",
+    "https://cdn.jsdelivr.net/gh/craftgift/Timbre@Timbre_b/update.json",
+    "https://fastly.jsdelivr.net/gh/craftgift/Timbre@Timbre_b/update.json",
   ]
 
   /// 更新按钮打开的页面（update.json 的 releaseUrl 缺失时兜底）
-  static let releasePageURL = "https://github.com/cq10086123/Timbre/releases/latest"
+  static let releasePageURL = "https://github.com/craftgift/Timbre/actions"
 
   // MARK: - 公告
 
