@@ -103,8 +103,8 @@ struct DiscoverView: View {
             }
         }
         .environment(\.editMode, .constant(.active))
-        .navigationTitle("调整接口源顺序")
-        .toolbar { Button("完成") { ordering = false } }
+        .navigationTitle(sourceText("调整接口源顺序", "Reorder sources"))
+        .toolbar { Button(sourceText("完成", "Done")) { ordering = false } }
       }
     }
     .onAppear(perform: syncSelection)
@@ -133,7 +133,7 @@ struct DiscoverView: View {
 
   private var sourceChips: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Button { ordering = true } label: { Label("接口源排序", systemImage: "arrow.up.arrow.down") }
+      Button { ordering = true } label: { Label(sourceText("接口源排序", "Reorder sources"), systemImage: "arrow.up.arrow.down") }
         .font(AppFont.labelMedium())
         .foregroundColor(AppColor.onSurfaceVariant)
         .padding(.horizontal, 16)
@@ -174,19 +174,19 @@ struct DiscoverView: View {
 
   /// 空状态要区分三种原因：没装包 / 装了但源被停用 / 包本身没有推荐位
   private var emptyTitle: String {
-    if extensions.extensions.isEmpty { return "未安装带推荐位的接口源" }
-    if hasInstalledRecommenders { return "推荐位所在的接口源已停用" }
-    return "已安装的接口源没有推荐位"
+    if extensions.extensions.isEmpty { return sourceText("未安装带推荐位的接口源", "No sources with recommendations") }
+    if hasInstalledRecommenders { return sourceText("推荐位所在的接口源已停用", "Recommendation sources are off") }
+    return sourceText("已安装的接口源没有推荐位", "No recommendations available")
   }
 
   private var emptyDetail: String {
     if extensions.extensions.isEmpty {
-      return "在「偏好设置 › 接口源」里导入带 recommenders 的 .jdr 扩展包后，这里会出现推荐榜单。"
+      return sourceText("在「偏好设置 › 接口源」里导入带 recommenders 的 .jdr 扩展包后，这里会出现推荐榜单。", "Import a .jdr package with recommendations in Settings › Sources.")
     }
     if hasInstalledRecommenders {
-      return "到「偏好设置 › 接口源」里把带推荐位的源重新打开，发现页就会恢复。"
+      return sourceText("到「偏好设置 › 接口源」里把带推荐位的源重新打开，发现页就会恢复。", "Turn on a source with recommendations in Settings › Sources.")
     }
-    return "这些源没有声明 recommenders。如果确认包里带推荐位，请在接口源里重新导入一次 .jdr，让新版本读取配置。"
+    return sourceText("这些源没有声明 recommenders。如果确认包里带推荐位，请在接口源里重新导入一次 .jdr，让新版本读取配置。", "These sources have no recommenders. If the package supports them, reimport the .jdr file to refresh its configuration.")
   }
 
   private var hasInstalledRecommenders: Bool {
@@ -226,7 +226,7 @@ struct DiscoverView: View {
           .foregroundColor(AppColor.onSurfaceVariant)
           .multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
-        Button("重试") { reloadToken += 1 }
+        Button(sourceText("重试", "Retry")) { reloadToken += 1 }
           .font(AppFont.labelLarge())
           .foregroundColor(AppColor.primary)
           .padding(.horizontal, 12)
@@ -236,7 +236,7 @@ struct DiscoverView: View {
       .padding(24)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else if paging.items.isEmpty {
-      Text("暂无推荐书籍")
+      Text(sourceText("暂无推荐书籍", "No recommendations yet"))
         .font(AppFont.bodyMedium())
         .foregroundColor(AppColor.onSurfaceVariant)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -283,7 +283,7 @@ struct DiscoverView: View {
         .foregroundColor(AppColor.error)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-      Button("重试") { reloadToken += 1 }
+      Button(sourceText("重试", "Retry")) { reloadToken += 1 }
         .font(AppFont.labelLarge())
         .foregroundColor(AppColor.primary)
     }
@@ -296,7 +296,7 @@ struct DiscoverView: View {
     if loadingMore {
       HStack(spacing: 8) {
         ProgressView().scaleEffect(0.85)
-        Text("加载更多…")
+        Text(sourceText("加载更多…", "Loading more…"))
           .font(AppFont.bodySmall())
           .foregroundColor(AppColor.onSurfaceVariant)
       }
@@ -307,7 +307,7 @@ struct DiscoverView: View {
           .font(AppFont.bodySmall())
           .foregroundColor(AppColor.error)
           .frame(maxWidth: .infinity, alignment: .leading)
-        Button("重试") {
+        Button(sourceText("重试", "Retry")) {
           self.moreError = nil
           loadMore()
         }
@@ -317,7 +317,7 @@ struct DiscoverView: View {
       .padding(.horizontal, 16)
       .padding(.vertical, 8)
     } else if paging.endReached {
-      Text("已经到底了")
+      Text(sourceText("已经到底了", "End of list"))
         .font(AppFont.bodySmall())
         .foregroundColor(AppColor.onSurfaceVariant)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -426,10 +426,10 @@ struct DiscoverView: View {
   static func errorText(_ error: Error) -> String {
     let raw = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
     if raw.lowercased().contains("timeout") || raw.contains("超时") {
-      return "连接接口源超时：站点或网络暂时没响应，可点「重试」再试一次。"
+      return sourceText("连接接口源超时：站点或网络暂时没响应，可点「重试」再试一次。", "The source timed out. Check your connection and tap Retry.")
     }
-    if raw.isEmpty { return "加载失败，可点「重试」再试一次。" }
-    return "加载失败：\(raw)"
+    if raw.isEmpty { return sourceText("加载失败，可点「重试」再试一次。", "Could not load this list. Tap Retry.") }
+    return sourceText("加载失败：\(raw)", "Could not load this list. \(raw)")
   }
 }
 
