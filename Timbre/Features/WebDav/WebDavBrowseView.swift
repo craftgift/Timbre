@@ -11,7 +11,9 @@ struct WebDavBrowseView: View {
   var server: WebDavServer
 
   /// 显式构造器：带 private 属性包装器的 struct 其 memberwise init 是私有的，跨文件无法调用
-  init(server: WebDavServer) {
+  let entry: DavEntry?
+  init(server: WebDavServer, entry: DavEntry? = nil) {
+    self.entry = entry
     self.server = server
   }
 
@@ -169,7 +171,13 @@ struct WebDavBrowseView: View {
     .frame(minHeight: 56)
     .contentShape(Rectangle())
     .onTapGesture {
-      guard item.isDirectory, let url = URL(string: item.url) else { return }
+      if !item.isDirectory, let index = audioFiles.firstIndex(where: { $0.id == item.id }), let crumb = current {
+        importSingleBook()
+        NotificationCenter.default.post(name: .davPlay, object: "webdav:\(server.id):\(crumb.url.path)", userInfo: ["index": index])
+        return
+      }
+      guard item.isDirectory, let url = URL(string: item.url), let base = URL(string: server.normalizedBase),
+            base.host == url.host, base.scheme == url.scheme, base.port == url.port else { return }
       stack.append(Crumb(url: url, title: item.name))
       reload()
     }
@@ -214,6 +222,12 @@ struct WebDavBrowseView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
       } else {
+        if let crumb = current {
+          Button("将此目录固定到书架") {
+            DavEntry.pin(DavEntry(server: server.id, title: crumb.title, address: crumb.url.absoluteString))
+            dismiss()
+          }.padding(.top, 10)
+        }
         HStack(spacing: 10) {
           importButton(title: "此文件夹作为一本书", enabled: !audioFiles.isEmpty) {
             importSingleBook()
@@ -250,11 +264,13 @@ struct WebDavBrowseView: View {
   private func start() {
     guard !started else { return }
     started = true
-    guard let root = URL(string: server.normalizedBase + "/") else {
+    guard let root = URL(string: entry?.address ?? (server.normalizedBase + "/")),
+          let base = URL(string: server.normalizedBase), base.host == root.host, base.scheme == root.scheme,
+          base.port == root.port else {
       errorText = WebDavError.badURL.localizedDescription
       return
     }
-    stack = [Crumb(url: root, title: server.name)]
+    stack = [Crumb(url: root, title: entry?.title ?? server.name)]
     reload()
   }
 
