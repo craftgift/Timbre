@@ -223,7 +223,7 @@ struct OnlineSearchSection: View {
     loading = true
     failureText = nil
     offline = false
-    DLog("ui", "在线搜索 源=\(source.displayName) 脚本 \(script.count) 字符 关键词「\(keyword)」")
+    DLog("ui", "在线搜索 源=\(source.displayName) 脚本 \(script.text.count) 字符 关键词「\(keyword)」")
     try? await Task.sleep(nanoseconds: searchDebounce)
     // 防抖：查询词或源变了，旧任务会被取消，取消的搜索不算失败
     if Task.isCancelled { return }
