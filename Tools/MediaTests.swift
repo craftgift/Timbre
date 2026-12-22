@@ -44,6 +44,32 @@ struct MediaTests {
     precondition(r.title == "节目" && r.episodes[0].duration == 3843 && r.episodes[0].title == "第一集")
     precondition(a.episodes[0].remoteURL == "https://example.org/talk.m4a")
     precondition(o.subscriptions.count == 1 && o.subscriptions[0].folder == "小说")
-    print("Timbre iOS media, paging, library migration and podcast checks passed")
+    let archived = try JSONDecoder().decode(BackupJSONValue.self, from: Data(#"[{"feed":{"feedId":"keep","feedUrl":"https://example.org/feed","title":"old","language":"zh"},"episodes":[{"id":"e1"}]}]"#.utf8))
+    let merged = MediaBackup.saving(o.subscriptions, over: archived)!
+    let row = merged.objectValue!["entries"]!.arrayValue![0].objectValue!
+    precondition(row["episodes"]?.arrayValue?.count == 1 && row["feed"]?.objectValue?["feedId"] == .string("keep"))
+    precondition(MediaBackup.restoring(merged, into: []).first?.folder == "小说")
+    precondition(MediaBackup.restoring(archived, into: o.subscriptions).count == 1)
+    precondition(MediaBackup.feedKey("https://EXAMPLE.org:443/feed#u") == MediaBackup.feedKey("https://example.org/feed"))
+    precondition(MediaBackup.feedKey("file:///private") == nil)
+    let suite = "Timbre.tests." + UUID().uuidString
+    let prefs = UserDefaults(suiteName: suite)!
+    defer { prefs.removePersistentDomain(forName: suite) }
+    prefs.set(["b":"故事"], forKey: "shelf.groups")
+    prefs.set("shuffle", forKey: "play-mode.b")
+    prefs.set(try JSONEncoder().encode(o.subscriptions), forKey: "podcasts.v1")
+    var extras: [String: BackupJSONValue] = ["future": .int(99)]
+    MediaBackup.update(&extras, books: [legacy], defaults: prefs)
+    precondition(extras["podcasts"] == nil && extras["future"] == .int(99))
+    prefs.set(true, forKey: "backup.podcastLinks")
+    MediaBackup.update(&extras, books: [legacy], defaults: prefs)
+    precondition(extras["podcasts"] != nil)
+    for k in ["shelf.groups","play-mode.b","podcasts.v1"] { prefs.removeObject(forKey: k) }
+    MediaBackup.restore(extras, books: [legacy], defaults: prefs)
+    precondition(prefs.string(forKey: "play-mode.b") == "shuffle")
+    precondition(prefs.dictionary(forKey: "shelf.groups")?["b"] as? String == "故事")
+    let recovered = try JSONDecoder().decode([PodcastFeed].self, from: prefs.data(forKey: "podcasts.v1")!)
+    precondition(recovered == o.subscriptions)
+    print("Timbre iOS media, paging, migration, podcast and backup checks passed")
   }
 }
