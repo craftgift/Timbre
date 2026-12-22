@@ -5,6 +5,7 @@ enum BookSourceKind: String, Codable {
   case local
   case jdr
   case webdav
+  case podcast
 }
 
 /// 接口源给的「章内分段」原始数据（毫秒），对齐安卓 `core.data.MarkData`
@@ -333,6 +334,8 @@ struct Book: Codable, Identifiable, Hashable {
 
   /// 在线书章节还没就绪：列表是空的，或者恢复备份记下的目标章节不在列表里。
   /// 打开播放页前要先拉齐章节（对齐安卓「恢复只记账、打开时再拉」）。
+  var isPodcast: Bool { kind == .podcast }
+
   var needsChapterFetch: Bool {
     guard kind == .jdr else { return false }
     if chapters.isEmpty { return true }
