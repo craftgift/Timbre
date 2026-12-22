@@ -8,6 +8,10 @@ struct DiscoverView: View {
   var onSelect: (OnlineBookSelection) -> Void
 
   @EnvironmentObject private var extensions: ExtensionStore
+  @EnvironmentObject private var podcasts: PodcastSubscriptions
+  @State private var activeFeed: PodcastFeed?
+  @State private var ordering = false
+  @AppStorage("discovery.order") private var order = ""
 
   @State private var selectedSourceId = ""
   @State private var selectedGroupId = ""
@@ -25,7 +29,12 @@ struct DiscoverView: View {
   @State private var loadGeneration = 0
 
   private var groups: [DiscoverGroup] { extensions.discoverGroups }
-  private var sections: [DiscoverSourceSection] { DiscoverCatalog.sections(from: groups) }
+  private var sections: [DiscoverSourceSection] {
+    let ids = order.components(separatedBy: "|")
+    return DiscoverCatalog.sections(from: groups).sorted {
+      (ids.firstIndex(of: $0.id) ?? Int.max) < (ids.firstIndex(of: $1.id) ?? Int.max)
+    }
+  }
 
   private var currentSection: DiscoverSourceSection? {
     sections.first { $0.source.id == selectedSourceId }
@@ -42,6 +51,16 @@ struct DiscoverView: View {
 
   var body: some View {
     VStack(spacing: 0) {
+      if podcasts.feeds.contains(where: { $0.enabled }) {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack {
+            ForEach(podcasts.feeds.filter { $0.enabled }) { feed in
+              Button { activeFeed = feed } label: { Label(feed.title, systemImage: "dot.radiowaves.left.and.right") }
+                .buttonStyle(.bordered)
+            }
+          }.padding(.horizontal)
+        }.padding(.top, 6)
+      }
       if sections.isEmpty {
         emptyState
       } else {
@@ -70,6 +89,24 @@ struct DiscoverView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(AppColor.background)
+    .sheet(item: $activeFeed) { feed in
+      NavigationStack { PodcastDetail(feed: feed, subscriptions: podcasts) }
+    }
+    .sheet(isPresented: $ordering) {
+      NavigationStack {
+        List {
+          ForEach(sections) { section in Text(section.source.displayName) }
+            .onMove { offsets, target in
+              var ids = sections.map(\.id)
+              ids.move(fromOffsets: offsets, toOffset: target)
+              order = ids.joined(separator: "|")
+            }
+        }
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("调整接口源顺序")
+        .toolbar { Button("完成") { ordering = false } }
+      }
+    }
     .onAppear(perform: syncSelection)
     .onChange(of: groups.map(\.id)) { _ in syncSelection() }
     .task(id: "\(selectedGroup?.id ?? "")|\(reloadToken)") { await loadFirstPage() }
@@ -96,7 +133,7 @@ struct DiscoverView: View {
 
   private var sourceChips: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text("接口源")
+      Button { ordering = true } label: { Label("接口源排序", systemImage: "arrow.up.arrow.down") }
         .font(AppFont.labelMedium())
         .foregroundColor(AppColor.onSurfaceVariant)
         .padding(.horizontal, 16)
