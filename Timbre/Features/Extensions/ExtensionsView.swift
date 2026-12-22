@@ -18,7 +18,7 @@ struct ExtensionsView: View {
   /// raw.githubusercontent.com 部分用户无法访问，jsDelivr 国内可达；
   /// 「从链接导入」打开时预填这个地址，用户不需要可自行清空更换。
   static let defaultSourceURL =
-    "https://cdn.jsdelivr.net/gh/cq10086123/Timbre@main/samples/Timbre.jdr"
+    "https://cdn.jsdelivr.net/gh/kxdebug/Timbre@main/samples/Timbre.jdr"
 
   /// Android 打开文件选择器用的是 `*/*`，这里同理放宽：.jdr 是自定义扩展名，
   /// 只允许 .data 会让部分「文件」提供方把它置灰点不动。
@@ -188,6 +188,9 @@ struct ExtensionsView: View {
       title: source.name,
       subtitle: "jdr:\(source.id) · \(scriptStatus(ext: ext, source: source))"
     ) {
+      if source.capabilities.contains("login") {
+        SourceLoginButton(ext: ext, meta: source, store: extensions)
+      }
       Toggle(
         "",
         isOn: Binding(
