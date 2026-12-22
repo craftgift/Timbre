@@ -59,6 +59,12 @@ jobs:
           test "$V" = "5.2.0"
           test "$(plutil -extract CFBundleIdentifier raw "$PLIST")" = "com.timbre.ios"
           test -s Payload/Timbre.app/Timbre
+          WIDGET=Payload/Timbre.app/PlugIns/TimbreControls.appex
+          test -s "$WIDGET/TimbreControls"
+          test "$(plutil -extract CFBundleShortVersionString raw "$WIDGET/Info.plist")" = "$V"
+          test "$(plutil -extract CFBundleVersion raw "$WIDGET/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$PLIST")"
+          test "$(plutil -extract CFBundleIdentifier raw "$WIDGET/Info.plist")" = "com.timbre.ios.Controls"
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$WIDGET/Info.plist")" = "com.apple.widgetkit-extension"
           zip -qry "Timbre-iOS-$V-unsigned.ipa" Payload
           unzip -tq "Timbre-iOS-$V-unsigned.ipa"
           shasum -a 256 *.ipa
@@ -67,3 +73,34 @@ jobs:
           name: Timbre-iOS-5.2.0-unsigned
           path: Timbre-iOS-5.2.0-unsigned.ipa
           if-no-files-found: error
+      - name: Smoke test on an iPhone simulator
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime in sorted(devices, reverse=True):
+              if "SimRuntime.iOS-" not in runtime: continue
+              for device in devices[runtime]:
+                  if device["name"].startswith("iPhone"):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit("No available iPhone simulator")')
+          xcrun simctl bootstatus "$DEVICE" -b > "$RUNNER_TEMP/boot.log" &
+          BOOT=$!
+          xcodebuild -quiet -project Timbre.xcodeproj -scheme Timbre -configuration Debug \
+            -sdk iphonesimulator -destination "platform=iOS Simulator,id=$DEVICE" \
+            -derivedDataPath sim SWIFT_OPTIMIZATION_LEVEL=-Onone ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- build
+          wait "$BOOT"
+          xcrun simctl install "$DEVICE" sim/Build/Products/Debug-iphonesimulator/Timbre.app
+          PID=$(xcrun simctl launch "$DEVICE" com.timbre.ios | awk '{print $NF}')
+          test -n "$PID"
+          sleep 6
+          kill -0 "$PID"
+          xcrun simctl openurl "$DEVICE" timbre-playback://control/toggle
+          sleep 3
+          kill -0 "$PID"
+          echo "Timbre launched and handled the widget URL on a clean install"
+          xcrun simctl shutdown "$DEVICE"
