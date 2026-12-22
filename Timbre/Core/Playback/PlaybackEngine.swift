@@ -897,6 +897,21 @@ final class PlaybackEngine: NSObject, ObservableObject {
     }
 
     // 手动缓存或预加载缓存过这一集：直接播本地文件，断网也能听
+    if book.kind == .cloud, let kind = book.sourceId, let drive = CloudService(rawValue: kind),
+       let account = book.sourceExtraJSON {
+      streamStage = 3
+      Task { @MainActor [weak self] in
+        do {
+          let asset = try await drive.resolve(id: chapter.id, account: account)
+          guard let self, self.loadToken == token else { return }
+          self.install(item: AVPlayerItem(asset: asset), book: book, chapter: chapter)
+        } catch {
+          guard let self, self.loadToken == token else { return }
+          self.fail(error.localizedDescription)
+        }
+      }
+      return
+    }
     if book.isPodcast, let remote = chapter.remoteURL, let url = URL(string: remote),
        ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
       installResolved(url: url, headers: [:], book: book, chapter: chapter, token: token)
