@@ -27,8 +27,13 @@ jobs:
           "$RUNNER_TEMP/media-tests"
       - name: Generate Xcode project
         run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
-          xcodegen generate
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Build for iPhone and iPad
         run: |
           set -eo pipefail
