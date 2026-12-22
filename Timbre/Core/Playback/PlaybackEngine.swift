@@ -37,6 +37,153 @@ final class PlaybackEngine: NSObject, ObservableObject {
   /// 63MB 的 DASH 音轨要下一会儿，播放键上得能看到百分比，不然用户以为又卡死了。
   @Published private(set) var downloadProgress: Double?
 
+  @Published private(set) var mode = ListeningMode.sequential
+  @Published private(set) var live = false
+  @Published private(set) var fetchingPage = false
+  private var shuffle = ChapterShuffle()
+  private var cursors: [String: ChapterCursor] = [:]
+  private var pageRequest: UUID?
+  private var advanceAfterPage: Bool?
+  private var lastAttempt: Int?
+  private var hls = false
+
+  var supportsPaging: Bool {
+    guard let book = currentBook, book.kind == .jdr else { return false }
+    return extensions.source(withId: book.sourceId)?.meta.capabilities.contains("chapterPaging") == true
+  }
+
+  func selectMode(_ newMode: ListeningMode) {
+    guard let id = bookId else { return }
+    mode = newMode
+    UserDefaults.standard.set(mode.rawValue, forKey: "play-mode." + id)
+    shuffle = ChapterShuffle()
+    cancelPageRequest()
+  }
+
+  private func cancelPageRequest() {
+    pageRequest = nil
+    advanceAfterPage = nil
+    fetchingPage = false
+    lastAttempt = nil
+  }
+
+  func setPage(_ page: ChapterPage, bookId: String) {
+    if self.bookId == bookId { cancelPageRequest() }
+    cursors[bookId] = ChapterCursor(page)
+  }
+
+  private func prefetchPage() {
+    guard mode == .sequential, isPlaying, !fetchingPage, !live, lastAttempt != chapterIndex,
+          let book = currentBook, book.kind == .jdr, book.chapters.count - chapterIndex <= 101,
+          let meta = extensions.source(withId: book.sourceId)?.meta,
+          meta.capabilities.contains("chapterPaging") else { return }
+    let options = meta.chapterPagingOptions ?? PagingOptions()
+    guard options.distance > 0, book.chapters.count - chapterIndex - 1 <= options.distance else { return }
+    lastAttempt = chapterIndex
+    _ = requestPage(for: book, advance: nil)
+  }
+
+  @discardableResult
+  private func requestPage(for book: Book, advance: Bool?) -> Bool {
+    guard book.kind == .jdr, supportsPaging else { return false }
+    if let cursor = cursors[book.id], cursor.next == nil { return false }
+    if fetchingPage {
+      if let advance { advanceAfterPage = advance }
+      return true
+    }
+    guard let installed = extensions.enabledSources.first(where: { $0.id == book.sourceId }),
+          let program = extensions.scriptText(for: installed) else {
+      errorMessage = "接口源未启用或已被删除"
+      return true
+    }
+    let ticket = UUID()
+    pageRequest = ticket
+    advanceAfterPage = advance
+    fetchingPage = true
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      defer {
+        if self.pageRequest == ticket {
+          self.fetchingPage = false
+          self.pageRequest = nil
+          self.advanceAfterPage = nil
+        }
+      }
+      var cursor = self.cursors[book.id]
+      let known = Set(book.chapters.map(\.id))
+      var emptyPages = 0
+      do {
+        for _ in 0..<200 {
+          let number = (cursor?.number ?? 0) + 1
+          let page = try await ExtensionSourceService.shared.page(
+            program: program, insecure: installed.allowInsecure, book: book.remoteBookId ?? book.id,
+            extra: book.sourceExtraJSON, number: number, cursor: cursor?.next)
+          guard self.pageRequest == ticket, self.bookId == book.id,
+                var updated = self.currentBook, updated.chapters.map(\.id) == book.chapters.map(\.id) else { return }
+          if let next = page.cursor, next == cursor?.next {
+            throw SourceContractError.shape("接口源重复返回同一游标")
+          }
+          cursor = ChapterCursor(page, number: number)
+          var more = page.items.filter { !known.contains($0.id) }
+          // After a restart a finite list may have already dropped its oldest pages.
+          if self.cursors[book.id] == nil, !page.stream, let last = book.chapters.last?.id {
+            if let i = page.items.firstIndex(where: { $0.id == last }) {
+              more = Array(page.items.dropFirst(i + 1)).filter { !known.contains($0.id) }
+              self.cursors[book.id] = cursor
+            } else if book.chapters.count >= 120 { more = [] }
+          }
+          if !more.isEmpty {
+            let items = updated.chapters + more
+            let firstBookmark = updated.bookmarks.map(\.chapterIndex).min() ?? self.chapterIndex
+            let drop = max(0, min(items.count - 120, self.chapterIndex, firstBookmark))
+            updated.position.chapterIndex = self.chapterIndex
+            updated.position.seconds = self.position
+            updated.remapChapters(Array(items.dropFirst(drop)), reset: false)
+            self.cursors[book.id] = cursor
+            self.library.update(updated)
+            if drop > 0 {
+              self.chapterIndex -= drop
+              self.loadedTarget = (book.id, self.chapterIndex, self.markIndex)
+            }
+            if let play = self.advanceAfterPage {
+              self.open(updated, chapterIndex: self.chapterIndex + 1, markIndex: 0, autoplay: play)
+            }
+            return
+          }
+          if page.cursor == nil {
+            self.cursors[book.id] = cursor
+            if self.advanceAfterPage != nil { self.finishList(updated) }
+            return
+          }
+          if page.items.isEmpty { emptyPages += 1 }
+          if emptyPages >= 5 { break }
+        }
+        throw SourceContractError.shape("未能取到新的章节，请重试")
+      } catch {
+        guard self.pageRequest == ticket else { return }
+        if self.advanceAfterPage != nil { self.errorMessage = "下一集加载失败，可重试\n" + error.localizedDescription }
+      }
+    }
+    return true
+  }
+
+  private func finishList(_ book: Book) {
+    player.pause()
+    isPlaying = false
+    if mode == .sequential && !live { library.markFinished(bookId: book.id) }
+    updateNowPlayingInfo()
+  }
+
+  private func advance(_ book: Book, play: Bool) {
+    let index = mode == .shuffle ? shuffle.next(after: chapterIndex, count: book.chapters.count)
+      : mode.forward(chapterIndex, count: book.chapters.count)
+    if let index {
+      open(book, chapterIndex: index, markIndex: 0, autoplay: play)
+    } else if mode != .sequential || !requestPage(for: book, advance: play) {
+      finishList(book)
+    }
+  }
+
   private let player = AVPlayer()
   private let library: LibraryStore
   private let settings: SettingsStore
@@ -259,6 +406,11 @@ final class PlaybackEngine: NSObject, ObservableObject {
       errorMessage = "这本书还没有章节"
       return
     }
+    cancelPageRequest()
+    if bookId != book.id {
+      mode = ListeningMode(rawValue: UserDefaults.standard.string(forKey: "play-mode." + book.id) ?? "") ?? .sequential
+      shuffle = ChapterShuffle()
+    }
     let index = min(max(0, chapterIndex), book.chapters.count - 1)
     let marks = book.chapters[index].chapterMarks
     let requestedMark = markIndex.map { min(max(0, $0), max(0, marks.count - 1)) }
@@ -283,6 +435,10 @@ final class PlaybackEngine: NSObject, ObservableObject {
       && player.currentItem != nil
     // 换书：预加载缓存整包清掉——键虽已带 bookId 防串台，但旧书的预加载
     // 结果再也不会被取用，留着只占内存
+    if !sameTarget {
+      live = book.chapters[index].liveHint
+      hls = false
+    }
     if self.bookId != book.id { preloader.clear() }
     self.bookId = book.id
     self.chapterIndex = index
@@ -389,6 +545,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
   }
 
   func pause(autoRewind: Bool = true) {
+    if advanceAfterPage != nil { advanceAfterPage = false }
     player.pause()
     isPlaying = false
     // 正在加载（解析直链 / 整集下载 34%）时按了暂停：装好之后别再自己播起来 ——
@@ -441,6 +598,9 @@ final class PlaybackEngine: NSObject, ObservableObject {
   }
 
   func stop() {
+    cancelPageRequest()
+    live = false
+    hls = false
     // 在线章可能还在解析：作废在途任务，不然解析回来 token 仍匹配，
     // 会把已经停止（甚至已删除）的书自己播起来
     loadToken += 1
@@ -465,6 +625,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
   }
 
   func seek(to seconds: Double) {
+    guard !live else { return }
     let upper = duration > 0 ? duration : seconds
     let clamped = max(0, min(seconds, upper))
     player.seek(
@@ -487,6 +648,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
   /// 一个分段不够扣就把余量带到相邻分段。这里在同一章的分段之间做同样的换算；
   /// 跨章不做（那要重新取流，收益太小）。
   func skip(_ delta: Double) {
+    guard !live else { return }
     guard delta != 0 else { return }
     let marks = currentMarks
     guard marks.indices.contains(markIndex) else {
@@ -565,14 +727,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
       jump(toMark: markIndex + 1, autoplay: shouldPlay)
       return
     }
-    if chapterIndex + 1 < book.chapters.count {
-      open(book, chapterIndex: chapterIndex + 1, markIndex: 0, autoplay: shouldPlay)
-    } else {
-      player.pause()
-      isPlaying = false
-      library.markFinished(bookId: book.id)
-      updateNowPlayingInfo()
-    }
+    advance(book, play: shouldPlay)
   }
 
   /// 上一集 / 上一分段 —— 对齐安卓 `forceSeekToPrevious`：
@@ -582,6 +737,16 @@ final class PlaybackEngine: NSObject, ObservableObject {
     let shouldPlay = autoplay ?? chapterSwitchAutoplay
     if markIndex > 0 {
       jump(toMark: markIndex - 1, autoplay: shouldPlay)
+      return
+    }
+    if mode == .shuffle {
+      if let previous = shuffle.previous(from: chapterIndex), book.chapters.indices.contains(previous) {
+        open(book, chapterIndex: previous, markIndex: 0, autoplay: shouldPlay)
+      } else { seek(to: 0) }
+      return
+    }
+    if mode == .repeatAll, chapterIndex == 0, !book.chapters.isEmpty {
+      open(book, chapterIndex: book.chapters.count - 1, markIndex: 0, autoplay: shouldPlay)
       return
     }
     if chapterIndex > 0 {
@@ -732,6 +897,11 @@ final class PlaybackEngine: NSObject, ObservableObject {
     }
 
     // 手动缓存或预加载缓存过这一集：直接播本地文件，断网也能听
+    if book.isPodcast, let remote = chapter.remoteURL, let url = URL(string: remote),
+       ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+      installResolved(url: url, headers: [:], book: book, chapter: chapter, token: token)
+      return
+    }
     if book.kind == .jdr, let cached = cachedChapterFile(book: book, chapter: chapter) {
       DLog("player", "命中本地缓存 第\(chapter.title)")
       // `.audio` 后缀系统认不出（-11828），按文件头嗅探真实格式播硬链接别名
@@ -874,6 +1044,15 @@ final class PlaybackEngine: NSObject, ObservableObject {
       bookId: book.id,
       chapterId: chapter.id
     )
+    hls = url.pathExtension.lowercased() == "m3u8"
+    if hls || chapter.liveHint {
+      // HLS playlists and their segments must be handled by AVFoundation.
+      streamStage = 3
+      live = chapter.liveHint || (hls && chapter.duration <= 0)
+      let asset = makeAsset(url: url, headers: headers, tag: "HLS")
+      install(item: AVPlayerItem(asset: asset), book: book, chapter: chapter)
+      return
+    }
 
     // `.m4s` 是 DASH 分片，天生就是分片式 fMP4（moov 里没有采样表、全靠 moof 逐段索引）。
     // 三个版本的实测都证明 iOS 的 AVFoundation 对它走流式永远解不出可靠索引
@@ -1078,8 +1257,8 @@ final class PlaybackEngine: NSObject, ObservableObject {
       && ((item.asset as? AVURLAsset).map { !$0.url.isFileURL } ?? false)
     isLoading = isNetworkItem && item.status != .readyToPlay
 
-    var target = pendingResume
-    if target <= 0.5 {
+    var target = live ? 0 : pendingResume
+    if !live && target <= 0.5 {
       if book.skipIntro > 0, book.introSkippedChapter != chapterIndex {
         target = Double(book.skipIntro)
         library.markIntroSkipped(bookId: book.id, chapterIndex: chapterIndex)
@@ -1260,7 +1439,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
 
   /// 一次远程解析需要的、只能在主线程安全读取的上下文
   private struct RemoteContext {
-    var script: String
+    var script: SourceProgram
     var allowInsecure: Bool
     var remoteBookId: String
   }
@@ -1343,6 +1522,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
   // MARK: - 进度保存
 
   func savePosition(force: Bool = false) {
+    guard !live else { return }
     guard let bookId, let book = library.book(withId: bookId), !book.chapters.isEmpty else {
       return
     }
@@ -1367,6 +1547,17 @@ final class PlaybackEngine: NSObject, ObservableObject {
       self.position = seconds.isFinite ? max(0, seconds) : 0
       let playing = self.player.timeControlStatus == .playing
       if playing != self.isPlaying { self.isPlaying = playing }
+      if self.hls, let item = self.player.currentItem, item.status == .readyToPlay,
+         self.currentChapter?.liveHint != true {
+        let nowLive = item.duration.isIndefinite
+        if self.live != nowLive {
+          self.live = nowLive
+          if nowLive { self.duration = 0 }
+          self.updateNowPlayingInfo()
+        }
+      }
+      if self.live { self.position = 0; return }
+      self.prefetchPage()
       if let itemDuration = self.player.currentItem?.duration {
         let total = itemDuration.seconds
         if total.isFinite, total > 0, abs(total - self.duration) > 0.2 {
@@ -1658,14 +1849,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
       return
     }
     guard let book = currentBook else { return }
-    if chapterIndex + 1 < book.chapters.count {
-      open(book, chapterIndex: chapterIndex + 1, autoplay: true)
-    } else {
-      player.pause()
-      isPlaying = false
-      library.markFinished(bookId: book.id)
-      updateNowPlayingInfo()
-    }
+    advance(book, play: true)
   }
 
   private func checkOutroSkip() {
@@ -1774,7 +1958,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
     // 安卓「蓝牙上一集/下一集切换章节」：关闭时这两个键退化为快退/快进
     center.nextTrackCommand.addTarget { [weak self] _ in
       guard let self else { return .commandFailed }
-      if self.settings.settings.btSkipChapter {
+      if self.live || self.settings.settings.btSkipChapter {
         self.nextChapter()
       } else {
         self.skip(Double(self.settings.settings.seekSeconds))
@@ -1783,7 +1967,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
     }
     center.previousTrackCommand.addTarget { [weak self] _ in
       guard let self else { return .commandFailed }
-      if self.settings.settings.btSkipChapter {
+      if self.live || self.settings.settings.btSkipChapter {
         self.previousChapter()
       } else {
         self.skip(-Double(self.settings.settings.seekSeconds))
@@ -1815,14 +1999,21 @@ final class PlaybackEngine: NSObject, ObservableObject {
     }
     var info: [String: Any] = [
       MPMediaItemPropertyTitle: currentUnitTitle.isEmpty ? chapter.title : currentUnitTitle,
-      MPMediaItemPropertyArtist: book.author.isEmpty ? "有声书" : book.author,
+      MPMediaItemPropertyArtist: chapter.artistName ?? (book.author.isEmpty ? "有声书" : book.author),
       MPMediaItemPropertyAlbumTitle: book.title,
       // 锁屏进度同样按分段算，和播放页里的进度条保持一致
       MPNowPlayingInfoPropertyElapsedPlaybackTime: unitPosition,
       MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? speed : 0,
       MPNowPlayingInfoPropertyDefaultPlaybackRate: speed,
     ]
-    if unitDuration > 0 {
+    let commands = MPRemoteCommandCenter.shared()
+    commands.skipForwardCommand.isEnabled = !live
+    commands.skipBackwardCommand.isEnabled = !live
+    commands.changePlaybackPositionCommand.isEnabled = !live
+    if live {
+      info[MPNowPlayingInfoPropertyIsLiveStream] = true
+      info.removeValue(forKey: MPNowPlayingInfoPropertyElapsedPlaybackTime)
+    } else if unitDuration > 0 {
       info[MPMediaItemPropertyPlaybackDuration] = unitDuration
     }
     if let image = coverImage(for: book) {
