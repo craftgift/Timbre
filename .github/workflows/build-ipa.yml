@@ -1,195 +1,64 @@
 name: Build unsigned IPA
-
 on:
   push:
-    # iOS 代码在 Timbre_b 分支，main 是安卓工程，不要在那里触发
     branches: [Timbre_b]
-    # 打 ios-v3.6.3 这类 tag 也会发布。**不能**用 v3.6.3：那个 tag 指向 main 上的
-    # 安卓 commit，而那上面没有本文件，GitHub 只会去 tag 指向的 commit 找 workflow
-    tags: ["ios-v*"]
   workflow_dispatch:
-    inputs:
-      version:
-        description: '编译版本号，写进 App 的 MARKETING_VERSION（如 3.7.5）。留空 = 只编译、不发布'
-        required: false
-        default: ''
-      releaseTag:
-        description: '挂到哪个 Release tag（如 3.7.9）。留空 = 与 version 相同'
-        required: false
-        default: ''
-
 permissions:
-  contents: write
-
+  contents: read
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build-ipa:
-    name: 编译未签名 IPA
+    name: Test and package Timbre for iOS
     runs-on: macos-15
-    timeout-minutes: 40
-
+    timeout-minutes: 35
     steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 环境信息
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run contract and migration tests
         run: |
+          set -eu
           xcodebuild -version
-          sw_vers
-
-      - name: 安装 XcodeGen
+          swiftc -parse-as-library Timbre/Core/Models/Models.swift \
+            Timbre/Core/Extensions/{SourceContract,MediaContract}.swift \
+            Timbre/Core/Online/PodcastFeed.swift Tools/MediaTests.swift -o "$RUNNER_TEMP/media-tests"
+          "$RUNNER_TEMP/media-tests"
+      - name: Generate Xcode project
         run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
-          fi
-          xcodegen --version
-
-      - name: 解析版本号
-        id: ver
-        env:
-          # push 触发时没有 inputs 上下文，这个 env 会是**未定义**而不是空串。
-          # 下面一律用 ${VAR:-} 取默认值，否则 set -u 会直接以 unbound variable 退出
-          # （2026-11-04 连续两次构建就是这么挂在第 5 步的）
-          INPUT_VERSION: ${{ inputs.version }}
+          if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+          xcodegen generate
+      - name: Build for iPhone and iPad
         run: |
-          set -euo pipefail
-          V="${INPUT_VERSION:-}"
-          PUBLISH=0
-          if [ -n "$V" ]; then
-            PUBLISH=1
-          fi
-          # 打 ios-v3.6.3 这类 tag 也发布。用 case 而不是 [[ ]]，不依赖 bash 扩展语法
-          case "${GITHUB_REF:-}" in
-            refs/tags/ios-v*)
-              if [ -z "$V" ]; then
-                V="${GITHUB_REF#refs/tags/ios-v}"
-                PUBLISH=1
-              fi
-              ;;
-          esac
-          # 没有发布意图（普通 push）：按 project.yml 编译，只出 artifact
-          if [ -z "$V" ]; then
-            # 不用 sed|head：开了 pipefail 之后 head 取到第一行就关管道，sed 收 SIGPIPE
-            # 返回 141，命令替换被判失败，set -e 同样会把这步干掉
-            V=$(awk -F'"' '/MARKETING_VERSION:/ {print $2; exit}' project.yml 2>/dev/null || true)
-          fi
-          if [ -z "$V" ]; then
-            echo "::error::取不到版本号：project.yml 里没有 MARKETING_VERSION"
-            exit 1
-          fi
-          echo "version=$V" >> "$GITHUB_OUTPUT"
-          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
-          echo "版本号=$V publish=$PUBLISH"
-
-      - name: 生成 Xcode 工程
-        run: xcodegen generate
-
-      - name: 编译（关闭签名）
-        env:
-          VERSION_INPUT: ${{ steps.ver.outputs.version }}
-        run: |
-          set -o pipefail
-          xcodebuild \
-            -project Timbre.xcodeproj \
-            -scheme Timbre \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            ONLY_ACTIVE_ARCH=NO \
-            MARKETING_VERSION="$VERSION_INPUT" \
+          set -eo pipefail
+          xcodebuild -project Timbre.xcodeproj -scheme Timbre -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             TIMBRE_COMMIT="$(git rev-parse --short=8 HEAD)" \
             TIMBRE_BUILD_DATE="$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            EXPANDED_CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee /tmp/build.log
-
-      # 编译失败时把关键报错转成 annotation，这样即使拿不到完整日志也能看到错误原文
-      - name: 汇总编译错误
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee "$RUNNER_TEMP/ios.log"
+      - name: Summarize build failures
         if: failure()
         run: |
-          python3 - <<'PY'
-          import re, os
-
-          path = '/tmp/build.log'
-          text = open(path, errors='replace').read() if os.path.exists(path) else ''
-          lines = text.splitlines()
-
-          errs = [l for l in lines if re.search(r'(error:|fatal error:)', l)]
-          if not errs:
-              errs = [l for l in lines if 'failed' in l.lower()][:40]
-          if not errs:
-              errs = lines[-60:]
-
-          body = '\n'.join(errs[:80])
-          body = body.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
-          print('::error title=xcodebuild 报错（前 %d 行）::%s' % (min(len(errs), 80), body[:60000]))
-          PY
-
-      - name: 打包未签名 IPA
+          grep -E 'error:|fatal error:' "$RUNNER_TEMP/ios.log" | sort -u | head -30 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+      - name: Verify app and create unsigned IPA
         run: |
-          set -euo pipefail
-          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
-          if [ -z "$APP_PATH" ]; then
-            echo "没有找到编译产物 .app"
-            exit 1
-          fi
-          echo "产物：$APP_PATH"
-          rm -rf Payload Timbre-unsigned.ipa
-          mkdir -p Payload
-          cp -R "$APP_PATH" Payload/
-          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Info.plist" || true
-          zip -qry Timbre-unsigned.ipa Payload
-          ls -lh Timbre-unsigned.ipa
-
-      - name: 上传产物
-        uses: actions/upload-artifact@v4
+          set -eu
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Timbre.app Payload/
+          PLIST=Payload/Timbre.app/Info.plist
+          V=$(plutil -extract CFBundleShortVersionString raw "$PLIST")
+          test "$V" = "5.2.0"
+          test "$(plutil -extract CFBundleIdentifier raw "$PLIST")" = "com.timbre.ios"
+          test -s Payload/Timbre.app/Timbre
+          zip -qry "Timbre-iOS-$V-unsigned.ipa" Payload
+          unzip -tq "Timbre-iOS-$V-unsigned.ipa"
+          shasum -a 256 *.ipa
+      - uses: actions/upload-artifact@v4
         with:
-          name: Timbre-unsigned-ipa
-          path: Timbre-unsigned.ipa
+          name: Timbre-iOS-5.2.0-unsigned
+          path: Timbre-iOS-5.2.0-unsigned.ipa
           if-no-files-found: error
-
-      # 以下只在「有发布意图」时执行（手动触发填了版本号，或打了 ios-v* tag）：
-      # 把 IPA 和鸿蒙占位包挂到安卓同名版本的 Release，双端在同一个页面下载
-      - name: 发布（附加到安卓同名版本的 Release）
-        if: steps.ver.outputs.publish == '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          INPUT_RELEASE_TAG: ${{ inputs.releaseTag }}
-        run: |
-          set -euo pipefail
-          VERSION="${{ steps.ver.outputs.version }}"
-          # 编译版本号（写进 App）与上传目标 Release 可以不同：iOS 的 MARKETING_VERSION
-          # 常常落后于安卓发布号，但两个包要挂在同一个 Release 页面上
-          TAG="${INPUT_RELEASE_TAG:-}"
-          TAG="${TAG:-$VERSION}"
-          IPA_NAME="timbre-v${VERSION}-unsigned.ipa"
-          HMOS_ASSET="harmony-coming-soon.zip"
-          mv Timbre-unsigned.ipa "$IPA_NAME"
-
-          # 鸿蒙版占位包：安卓 + iOS + 鸿蒙三端共用一个 Release，这里先放一个说明包，
-          # 上线后换成 .hap。注意 GitHub 自动生成的 Source code (zip/tar.gz) 两份删不掉，
-          # 所以资产栏固定是「apk + ipa + 鸿蒙 + 2 份源码」
-          # 文件名用英文：中文名上传后下载链接会被整段 URL 编码，不好复制
-          printf '%s\n' \
-            "鸿蒙版（HarmonyOS）正在开发中，敬请期待。" \
-            "上线后会在这里提供安装包，关注 Releases 页面即可。" \
-            > hmos-note.txt
-          rm -f "$HMOS_ASSET"
-          zip -qj "$HMOS_ASSET" hmos-note.txt
-          rm -f hmos-note.txt
-
-          if gh release view "v${TAG}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            # 安卓已发同名版本：只追加附件，不动 Release 的标题/正文/属性
-            gh release upload "v${TAG}" "$IPA_NAME" "$HMOS_ASSET" \
-              --clobber --repo "$GITHUB_REPOSITORY"
-            echo "已附加到现有 Release v${TAG}（iOS ${VERSION}）"
-          else
-            # 兜底：安卓还没发这个版本时，iOS 自建一个预发布，不抢 Latest
-            gh release create "v${TAG}" "$IPA_NAME" "$HMOS_ASSET" \
-              --prerelease \
-              --title "v${TAG} 验证版（iOS 未签名调试包，禁止下载分发）" \
-              --notes "安卓端此版本尚未发布，iOS 包先挂在这里；正式版以安卓端 Release 为准。" \
-              --repo "$GITHUB_REPOSITORY"
-          fi
