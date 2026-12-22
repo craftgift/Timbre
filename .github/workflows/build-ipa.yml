@@ -14,7 +14,8 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v5
+      - &checkout
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Run contract and migration tests
@@ -23,9 +24,11 @@ jobs:
           xcodebuild -version
           swiftc -parse-as-library Timbre/Core/Models/Models.swift \
             Timbre/Core/Extensions/{SourceContract,MediaContract}.swift \
+            Timbre/Core/Backup/{BackupJSONValue,BackupRemoteIds,MediaBackup}.swift \
             Timbre/Core/Online/PodcastFeed.swift Tools/MediaTests.swift -o "$RUNNER_TEMP/media-tests"
           "$RUNNER_TEMP/media-tests"
-      - name: Generate Xcode project
+      - &generate
+        name: Generate Xcode project
         run: |
           set -eu
           cd "$RUNNER_TEMP"
@@ -67,12 +70,26 @@ jobs:
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$WIDGET/Info.plist")" = "com.apple.widgetkit-extension"
           zip -qry "Timbre-iOS-$V-unsigned.ipa" Payload
           unzip -tq "Timbre-iOS-$V-unsigned.ipa"
+          zip -qry "Timbre-iOS-$V-no-widget-unsigned.ipa" Payload -x 'Payload/Timbre.app/PlugIns/*'
+          unzip -tq "Timbre-iOS-$V-no-widget-unsigned.ipa"
           shasum -a 256 *.ipa
       - uses: actions/upload-artifact@v6
         with:
           name: Timbre-iOS-5.2.0-unsigned
           path: Timbre-iOS-5.2.0-unsigned.ipa
           if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Timbre-iOS-5.2.0-no-widget-unsigned
+          path: Timbre-iOS-5.2.0-no-widget-unsigned.ipa
+          if-no-files-found: error
+  simulator:
+    name: Test playback on an iPhone simulator
+    runs-on: macos-15-intel
+    timeout-minutes: 22
+    steps:
+      - *checkout
+      - *generate
       - name: Smoke test on an iPhone simulator
         timeout-minutes: 15
         run: |
@@ -87,12 +104,14 @@ jobs:
                       print(device["udid"])
                       sys.exit(0)
           sys.exit("No available iPhone simulator")')
+          echo "Booting iPhone simulator and compiling Timbre"
           xcrun simctl bootstatus "$DEVICE" -b > "$RUNNER_TEMP/boot.log" &
           BOOT=$!
           xcodebuild -quiet -project Timbre.xcodeproj -scheme Timbre -configuration Debug \
             -sdk iphonesimulator -destination "platform=iOS Simulator,id=$DEVICE" \
-            -derivedDataPath sim SWIFT_OPTIMIZATION_LEVEL=-Onone ONLY_ACTIVE_ARCH=YES \
+            -derivedDataPath sim SWIFT_OPTIMIZATION_LEVEL=-Onone ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- build
+          echo "Simulator build finished"
           wait "$BOOT"
           xcrun simctl install "$DEVICE" sim/Build/Products/Debug-iphonesimulator/Timbre.app
           PID=$(xcrun simctl launch "$DEVICE" com.timbre.ios | awk '{print $NF}')
@@ -103,4 +122,45 @@ jobs:
           sleep 3
           kill -0 "$PID"
           echo "Timbre launched and handled the widget URL on a clean install"
+          xcrun simctl terminate "$DEVICE" com.timbre.ios
+          export DOCS="$(xcrun simctl get_app_container "$DEVICE" com.timbre.ios data)/Documents"
+          python3 - <<'PY'
+          import json, os, wave, pathlib, math, struct
+          folder = pathlib.Path(os.environ['DOCS'])
+          folder.mkdir(exist_ok=True)
+          sample = b''.join(struct.pack('<h', int(500 * math.sin(2*math.pi*440*i/16000))) for i in range(16000))
+          with wave.open(str(folder/'sample.wav'), 'wb') as audio:
+              audio.setparams((1,2,16000,0,'NONE','not compressed'))
+              audio.writeframes(sample * 90)
+          book = dict(id='legacy', title='Timbre audio test', kind='local', marksScanned=True,
+                      position=dict(chapterIndex=0,seconds=4),
+                      chapters=[dict(id=str(i),title='Track '+str(i),localFile='sample.wav',duration=90) for i in [1,2]])
+          (folder/'library.json').write_text(json.dumps([book]))
+          PY
+          PID=$(xcrun simctl launch "$DEVICE" com.timbre.ios -last-feature-tour 5.2.0 | awk '{print $NF}')
+          sleep 5
+          xcrun simctl openurl "$DEVICE" timbre-playback://control/toggle
+          sleep 8
+          xcrun simctl openurl "$DEVICE" timbre-playback://control/toggle
+          sleep 3
+          kill -0 "$PID"
+          python3 - <<'PY'
+          import json, os, pathlib
+          folder = pathlib.Path(os.environ['DOCS'])
+          assert not list(folder.glob('library.json.corrupt*')), 'Library failed to decode'
+          pos = json.loads((folder/'library.json').read_text())[0]['position']
+          print("Saved position after resuming at 4 seconds and pausing:", pos)
+          assert pos['chapterIndex']==0 and pos['seconds']>4.5, 'Resume did not advance'
+          PY
+          xcrun simctl openurl "$DEVICE" timbre-playback://control/next
+          sleep 6
+          xcrun simctl openurl "$DEVICE" timbre-playback://control/toggle
+          sleep 3
+          kill -0 "$PID"
+          python3 - <<'PY'
+          import json, os, pathlib
+          pos = json.loads((pathlib.Path(os.environ['DOCS'])/'library.json').read_text())[0]['position']
+          print("Saved position after advancing one chapter:",pos)
+          assert pos['chapterIndex']==1 and pos['seconds']>0, 'Next chapter was not saved'
+          PY
           xcrun simctl shutdown "$DEVICE"
