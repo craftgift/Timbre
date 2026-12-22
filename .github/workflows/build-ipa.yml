@@ -11,10 +11,10 @@ concurrency:
 jobs:
   build-ipa:
     name: Test and package Timbre for iOS
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Run contract and migration tests
@@ -57,7 +57,7 @@ jobs:
           zip -qry "Timbre-iOS-$V-unsigned.ipa" Payload
           unzip -tq "Timbre-iOS-$V-unsigned.ipa"
           shasum -a 256 *.ipa
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Timbre-iOS-5.2.0-unsigned
           path: Timbre-iOS-5.2.0-unsigned.ipa
