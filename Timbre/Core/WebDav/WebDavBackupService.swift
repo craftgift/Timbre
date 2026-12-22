@@ -103,11 +103,17 @@ final class WebDavBackupService {
     // 跨版本关键：本端不认识的 extras 分区要原样带回，否则 iOS 备份一次
     // 就会删掉安卓后来加的分区（反之亦然）。
     var existingExtras: [String: BackupJSONValue] = [:]
-    if let existing = try? await WebDavClient.get(
-      url: url, server: resolved.server, password: resolved.password
-    ), !existing.isEmpty,
-      let old = try? JSONCoding.decoder().decode(WebDavBackup.self, from: existing) {
-      existingExtras = old.extras ?? [:]
+    do {
+      if let existing = try await WebDavClient.get(
+        url: url, server: resolved.server, password: resolved.password
+      ), !existing.isEmpty {
+        guard let old = try? JSONCoding.decoder().decode(WebDavBackup.self, from: existing) else {
+          return .failure("已有备份无法解析，已停止写入。请换用新的备份标签。")
+        }
+        existingExtras = old.extras ?? [:]
+      }
+    } catch {
+      return .failure("读取原备份失败，已停止写入。" + error.localizedDescription)
     }
 
     var extras: [String: BackupJSONValue] = [:]
@@ -144,6 +150,7 @@ final class WebDavBackupService {
       extras[key] = value
       preserved += 1
     }
+    MediaBackup.update(&extras, books: books)
     if !extras.isEmpty { payload.extras = extras }
 
     let data: Data
@@ -289,6 +296,8 @@ final class WebDavBackupService {
         bookmarksRestored += result.restored
       }
     }
+    MediaBackup.restore(payload.extras ?? [:], books: library.books)
+    handledSections.formUnion(["iosMediaV1", "podcasts"])
     for key in (payload.extras ?? [:]).keys where !handledSections.contains(key) {
       DLog("webdav", "忽略未知 extras 分区 \(key)")
     }
