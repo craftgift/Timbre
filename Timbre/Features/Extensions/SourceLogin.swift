@@ -10,7 +10,7 @@ struct SourceLoginButton: View {
   @State private var program: SourceProgram?
 
   var body: some View {
-    Button(status.isEmpty ? "登录" : status) {
+    Button(status.isEmpty ? sourceText("登录", "Sign in") : status) {
       let source = InstalledSource(extensionId: ext.id, extensionName: ext.name,
                                    allowInsecure: ext.allowInsecure, meta: meta)
       program = store.scriptText(for: source)
@@ -19,12 +19,12 @@ struct SourceLoginButton: View {
     .lineLimit(1).frame(maxWidth: 96).buttonStyle(.borderless)
     .onAppear {
       if status.isEmpty, KeychainStore.get(account: SourceSession.key(package: ext.id, source: meta.id)) != nil {
-        status = "登录管理"
+        status = sourceText("登录管理", "Account")
       }
     }
     .sheet(isPresented: $showing) {
       if let program { LoginPage(program: program, status: $status) }
-      else { Text("无法读取登录脚本，请重新导入接口源") }
+      else { Text(sourceText("无法读取登录脚本，请重新导入接口源", "Unable to load the sign-in script. Reimport the source.")) }
     }
   }
 }
@@ -51,21 +51,21 @@ private struct LoginPage: View {
           LoginBrowser(url: active, desktop: desktop, store: store, host: $host)
             .id(active.absoluteString + String(desktop))
           HStack {
-            Button(desktop ? "手机版" : "电脑版") { desktop.toggle() }
+            Button(desktop ? sourceText("手机版", "Mobile") : sourceText("电脑版", "Desktop")) { desktop.toggle() }
             Spacer()
-            Button("退出登录", role: .destructive) {
+            Button(sourceText("退出登录", "Sign out"), role: .destructive) {
               SourceSession.clear(package: program.package, source: program.meta.id)
               status = ""
               dismiss()
             }
             Spacer()
-            Button(checking ? "正在确认" : "完成登录") { verify(active) }.buttonStyle(.borderedProminent)
+            Button(checking ? sourceText("正在确认", "Checking…") : sourceText("完成登录", "Done")) { verify(active) }.buttonStyle(.borderedProminent)
           }.disabled(checking).padding(.horizontal)
         } else if problem.isEmpty { ProgressView() }
         Spacer(minLength: 0)
       }
       .navigationTitle(program.meta.name).navigationBarTitleDisplayMode(.inline)
-      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(checking) } }
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button(sourceText("关闭", "Close")) { dismiss() }.disabled(checking) } }
       .interactiveDismissDisabled(checking)
       .task {
         do {
@@ -80,7 +80,7 @@ private struct LoginPage: View {
           mobile = link("url")
           alternate = link("alternate")
           desktop = config?["desktop"] as? Bool ?? false
-          if mobile == nil { problem = "接口源没有提供有效的 HTTPS 登录地址" }
+          if mobile == nil { problem = sourceText("接口源没有提供有效的 HTTPS 登录地址", "This source did not provide a valid HTTPS sign-in URL.") }
         } catch { problem = error.localizedDescription }
       }
     }
@@ -101,13 +101,13 @@ private struct LoginPage: View {
         if let name = value as? String, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           status = String(name.prefix(12))
         } else if (value as? Bool) == true {
-          status = "已登录"
-        } else { throw SourceEngineError.source("尚未完成登录") }
+          status = sourceText("已登录", "Signed in")
+        } else { throw SourceEngineError.source(sourceText("尚未完成登录", "Sign-in incomplete")) }
         dismiss()
       } catch {
         if let previous { KeychainStore.set(previous, account: program.account) }
         else { KeychainStore.remove(account: program.account) }
-        problem = "登录未通过验证，请检查账号或重试"
+        problem = sourceText("登录未通过验证，请检查账号或重试", "Sign-in could not be verified. Check your account or try again.")
       }
     }
   }

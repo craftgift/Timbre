@@ -1,6 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Source-management and discovery screens follow the preferred language.
+/// Third-party source names, descriptions and error messages remain verbatim.
+func sourceText(_ chinese: String, _ english: String) -> String {
+  Locale.preferredLanguages.first?.hasPrefix("en") == true ? english : chinese
+}
+
 struct ExtensionsView: View {
   @EnvironmentObject private var app: AppState
   @EnvironmentObject private var extensions: ExtensionStore
@@ -53,8 +59,8 @@ struct ExtensionsView: View {
             Spacer().frame(height: 40)
           }
         }
-        .alert("导入失败", isPresented: errorBinding) {
-          Button("知道了", role: .cancel) { errorText = nil }
+        .alert(sourceText("导入失败", "Import failed"), isPresented: errorBinding) {
+          Button(sourceText("知道了", "OK"), role: .cancel) { errorText = nil }
         } message: {
           Text(errorText ?? "")
         }
@@ -71,10 +77,10 @@ struct ExtensionsView: View {
       // 其实值已经在绑定里，用户以为没填），延一拍也靠不住，直接换实现。
       if showLinkDialog {
         M3TextFieldDialog(
-          title: "从链接导入",
-          label: "链接",
+          title: sourceText("从链接导入", "Import from URL"),
+          label: sourceText("链接", "URL"),
           text: $linkText,
-          confirmTitle: "导入",
+          confirmTitle: sourceText("导入", "Import"),
           onConfirm: {
             showLinkDialog = false
             importLink()
@@ -87,13 +93,13 @@ struct ExtensionsView: View {
       // 卸载确认也走自绘对话框（系统 confirmationDialog 在本页和系统 alert 抢呈现槽位）
       if let target = uninstallTarget {
         M3ConfirmDialog(
-          title: "卸载扩展包",
-          message: "确定卸载「\(target.name)」吗？其源将从搜索中移除；已加入书架的书籍在删除前仍可播放。",
-          confirmTitle: "卸载",
+          title: sourceText("卸载扩展包", "Uninstall package"),
+          message: sourceText("确定卸载「\(target.name)」吗？其源将从搜索中移除；已加入书架的书籍在删除前仍可播放。", "Remove \(target.name) from search? Books already on your shelf will remain there."),
+          confirmTitle: sourceText("卸载", "Uninstall"),
           onConfirm: {
             uninstallTarget = nil
             extensions.remove(target)
-            showToast("已卸载 \(target.name)")
+            showToast(sourceText("已卸载 \(target.name)", "Removed \(target.name)"))
           },
           onDismiss: { uninstallTarget = nil }
         )
@@ -110,7 +116,7 @@ struct ExtensionsView: View {
       case .success(let urls):
         if let url = urls.first { importFile(url) }
       case .failure(let error):
-        showError("选择文件失败：\(error.localizedDescription)")
+        showError(sourceText("选择文件失败：\(error.localizedDescription)", "Could not select file. \(error.localizedDescription)"))
       }
     }
   }
@@ -119,8 +125,8 @@ struct ExtensionsView: View {
 
   private var topBar: some View {
     HStack(spacing: 0) {
-      IconButton48(systemName: "xmark", label: "关闭") { dismiss() }
-      Text("接口源管理")
+      IconButton48(systemName: "xmark", label: sourceText("关闭", "Close")) { dismiss() }
+      Text(sourceText("接口源管理", "Manage sources"))
         .font(AppFont.titleLarge())
         .foregroundColor(AppColor.onSurface)
       Spacer()
@@ -133,15 +139,15 @@ struct ExtensionsView: View {
   private var importRows: some View {
     VStack(spacing: 0) {
       M3ListItem(
-        title: "导入 .jdr 文件",
-        subtitle: "从本机选择一个 .jdr 扩展包",
+        title: sourceText("导入 .jdr 文件", "Import a .jdr file"),
+        subtitle: sourceText("从本机选择一个 .jdr 扩展包", "Choose a .jdr package on this device"),
         action: { showImporter = true }
       ) {
         if busy { ProgressView().scaleEffect(0.85) }
       }
       M3ListItem(
-        title: "从链接导入",
-        subtitle: "下载并安装网络上的 .jdr 扩展包",
+        title: sourceText("从链接导入", "Import from URL"),
+        subtitle: sourceText("下载并安装网络上的 .jdr 扩展包", "Download and install a .jdr package"),
         action: {
           // 默认预填项目自带的参考源（仓库 samples/Timbre.jdr 的 jsDelivr 直链），
           // 不需要的话清掉换成自己的链接就行。对话框是自己的视图，赋值即渲染。
@@ -154,7 +160,7 @@ struct ExtensionsView: View {
   }
 
   private var emptyText: some View {
-    Text("尚未安装接口源。「从链接导入」已预填作者提供的参考源，点导入即可使用；不需要可换成自己的链接。")
+    Text(sourceText("尚未安装接口源。「从链接导入」已预填作者提供的参考源，点导入即可使用；不需要可换成自己的链接。", "No sources installed. Choose Import from URL to use the sample package or paste a link you trust."))
       .font(AppFont.bodyMedium())
       .foregroundColor(AppColor.onSurfaceVariant)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -166,7 +172,7 @@ struct ExtensionsView: View {
   private func packageHeader(_ ext: InstalledExtension) -> some View {
     M3ListItem(
       title: ext.name,
-      subtitle: ext.author.isEmpty ? "版本 \(ext.version)" : "版本 \(ext.version)\n作者：\(ext.author)"
+      subtitle: ext.author.isEmpty ? sourceText("版本 \(ext.version)", "Version \(ext.version)") : sourceText("版本 \(ext.version)\n作者：\(ext.author)", "Version \(ext.version)\nBy \(ext.author)")
     ) {
       Button {
         uninstallTarget = ext
@@ -178,7 +184,7 @@ struct ExtensionsView: View {
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityLabel("卸载扩展包")
+      .accessibilityLabel(sourceText("卸载扩展包", "Uninstall package"))
     }
     .padding(.top, 8)
   }
@@ -210,10 +216,10 @@ struct ExtensionsView: View {
     guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
       let size = attrs[.size] as? NSNumber
     else {
-      return "脚本缺失"
+      return sourceText("脚本缺失", "Script missing")
     }
     let kb = Double(size.intValue) / 1024
-    return String(format: "脚本 %.1f KB", kb)
+    return String(format: sourceText("脚本 %.1f KB", "Script %.1f KB"), kb)
   }
 
   // MARK: - 提示
@@ -274,7 +280,7 @@ struct ExtensionsView: View {
         let installed = try await work()
         busy = false
         showToast(
-          "已导入 \(installed.name) v\(installed.version)（\(installed.sources.count) 个源）"
+          sourceText("已导入 \(installed.name) v\(installed.version)（\(installed.sources.count) 个源）", "Imported \(installed.name) v\(installed.version) (\(installed.sources.count) sources)")
         )
       } catch {
         busy = false
