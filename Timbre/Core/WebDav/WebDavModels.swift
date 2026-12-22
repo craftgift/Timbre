@@ -44,9 +44,17 @@ enum WebDavError: LocalizedError {
     case .badURL:
       return "服务器地址不合法，需要以 http:// 或 https:// 开头"
     case .auth:
-      return "认证失败，请检查用户名和密码"
+      return "认证失败（401），请检查用户名和密码"
     case .digestUnsupported:
       return "该服务器要求 Digest 认证，当前版本暂不支持，请改用 Basic 认证或应用密码"
+    case .status(403):
+      return "服务器拒绝访问（403），请检查目录权限或网盘流量限制"
+    case .status(429):
+      return "访问过于频繁（429），请稍后重试"
+    case .status(507):
+      return "服务器剩余空间不足（507）"
+    case .status(412):
+      return "存在同名文件，未覆盖原文件"
     case .status(let code):
       return "服务器返回 HTTP \(code)"
     case .notFound:

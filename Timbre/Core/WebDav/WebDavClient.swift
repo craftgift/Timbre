@@ -65,6 +65,25 @@ enum WebDavClient {
 
   /// 上传一段字节（PUT）。父目录不存在时先补一次 MKCOL 再重试 ——
   /// 用户往往直接点「备份」，不会先去 NAS 上手动建目录。
+  static func createFile(_ file: URL, at url: URL, server: WebDavServer, password: String) async throws {
+    guard let base = URL(string: server.normalizedBase),
+          base.scheme == url.scheme, base.host == url.host, base.port == url.port else { throw WebDavError.badURL }
+    var request = URLRequest(url: url)
+    request.httpMethod = "PUT"
+    request.setValue("*", forHTTPHeaderField: "If-None-Match")
+    request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+    for (k, v) in authHeaders(server: server, password: password) {
+      request.setValue(v, forHTTPHeaderField: k)
+    }
+    let session = URLSession(configuration: .ephemeral,
+      delegate: server.trustAllCertificates ? TrustAllDelegate() : nil, delegateQueue: nil)
+    defer { session.finishTasksAndInvalidate() }
+    let (_, response) = try await session.upload(for: request, fromFile: file)
+    guard let http = response as? HTTPURLResponse else { throw WebDavError.badURL }
+    if http.statusCode == 401 { throw WebDavError.auth }
+    guard (200..<300).contains(http.statusCode) else { throw WebDavError.status(http.statusCode) }
+  }
+
   static func put(
     url: URL,
     server: WebDavServer,
@@ -233,6 +252,14 @@ enum WebDavClient {
 
     guard let http = result.1 as? HTTPURLResponse else {
       throw WebDavError.transport("响应不是 HTTP 响应")
+    }
+    if http.statusCode == 403 || http.statusCode == 429 {
+      let message = String(decoding: result.0.prefix(4096), as: UTF8.self).lowercased()
+      if message.contains("流量") || message.contains("traffic limit") || message.contains("quota exceeded") {
+        throw WebDavError.transport("网盘流量已达上限，请检查额度或稍后再试")
+      }
+      if message.contains("频繁") || message.contains("rate limit") { throw WebDavError.status(429) }
+      throw WebDavError.status(http.statusCode)
     }
     if http.statusCode == 401 {
       let challenge = http.value(forHTTPHeaderField: "WWW-Authenticate") ?? ""
