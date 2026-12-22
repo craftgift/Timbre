@@ -83,6 +83,8 @@ struct ShelfView: View {
   @State private var podcastList = false
   @State private var refreshTarget: Book?
   @State private var davEntry: DavEntry?
+  @State private var drive: DriveLocation?
+  @State private var pinnedDrives = DriveLocation.pinned
   @State private var podcastTarget: PodcastFeed?
   @State private var longPlayAt = Date.distantPast
   @State private var searchActive = false
@@ -260,6 +262,11 @@ struct ShelfView: View {
     .sheet(isPresented: $podcastList) { PodcastLibrary(subscriptions: podcasts) }
     .sheet(item: $podcastTarget) { feed in
       NavigationStack { PodcastDetail(feed: feed, subscriptions: podcasts) }
+    }
+    .sheet(item: $drive, onDismiss: { pinnedDrives = DriveLocation.pinned }) { location in
+      CloudBrowser(location: location) { book, index in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { app.openBook(book, chapterIndex: index) }
+      }
     }
     .sheet(item: $davEntry) { entry in
       if let server = app.webdav.server(withId: entry.server) {
@@ -546,6 +553,14 @@ struct ShelfView: View {
           Button { organize = true } label: { Label("书架文件夹与批量整理", systemImage: "folder") }
           Button { podcastList = true } label: { Label("播客与 RSS", systemImage: "dot.radiowaves.left.and.right") }
           Button { app.showImporter = true } label: { Label("导入本地文件", systemImage: "plus") }
+          Menu("网盘") {
+            ForEach(CloudService.allCases) { service in
+              Button(service.title) { drive = DriveLocation(service: service, folder: service.root, title: service.title) }
+            }
+          }
+          ForEach(pinnedDrives) { pin in
+            Button { drive = pin } label: { Label(pin.title + " · " + pin.service.title, systemImage: "pin") }
+          }
           ForEach(app.webdav.servers) { server in
             Button { davEntry = DavEntry(server: server.id, title: server.name, address: server.normalizedBase + "/") }
               label: { Label(server.name, systemImage: "network") }
