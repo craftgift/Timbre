@@ -6,6 +6,7 @@ enum BookSourceKind: String, Codable {
   case jdr
   case webdav
   case podcast
+  case cloud
 }
 
 /// 接口源给的「章内分段」原始数据（毫秒），对齐安卓 `core.data.MarkData`
