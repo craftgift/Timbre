@@ -26,6 +26,9 @@ settings:
 targets:
   Timbre:
     type: application
+    dependencies:
+      - target: TimbreControls
+        embed: true
     platform: iOS
     deploymentTarget: "16.0"
     sources:
@@ -58,6 +61,31 @@ targets:
         # Release 不加，所以正式包永远不显示调试功能
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+
+  TimbreControls:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Tools/PlaybackWidget.swift
+      - path: Timbre/App/PlaybackCommand.swift
+    info:
+      path: Support/TimbreControls-Info.plist
+      properties:
+        CFBundleDisplayName: Timbre
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.timbre.ios.Controls
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
+        MARKETING_VERSION: "5.2.0"
+        CURRENT_PROJECT_VERSION: "701"
 
 schemes:
   Timbre:
