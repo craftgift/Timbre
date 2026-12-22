@@ -472,6 +472,8 @@ struct OnlineChaptersDialog: View {
 
   // MARK: 动作
 
+  @State private var firstPage: ChapterPage?
+
   private func load() async {
     loading = true
     failed = false
@@ -485,12 +487,11 @@ struct OnlineChaptersDialog: View {
       return
     }
     do {
-      let items = try await ExtensionSourceService.shared.chapters(
-        script: script,
-        allowInsecure: selection.source.allowInsecure,
-        bookId: selection.item.id,
-        extraJSON: selection.item.extraJSON
-      )
+      let result = try await ExtensionSourceService.shared.page(
+        program: script, insecure: selection.source.allowInsecure,
+        book: selection.item.id, extra: selection.item.extraJSON)
+      firstPage = result
+      let items = result.items
       chapters = items
       loading = false
       if page >= max(1, (items.count + pageSize - 1) / pageSize) { page = 0 }
@@ -511,6 +512,9 @@ struct OnlineChaptersDialog: View {
     }
     let book = makeBook()
     library.add(book)
+    if selection.source.meta.capabilities.contains("chapterPaging"), let firstPage {
+      app.player.setPage(firstPage, bookId: book.id)
+    }
     app.cacheCover(bookId: book.id, remote: selection.item.cover)
     app.showToast("已加入书架")
   }
@@ -522,7 +526,12 @@ struct OnlineChaptersDialog: View {
     }
     onClose()
     // 这是明确的「播这一集」，不是单纯进播放页
-    app.openBook(book, chapterIndex: index, autoplay: true)
+    guard chapters.indices.contains(index),
+          let actual = book.chapters.firstIndex(where: { $0.id == chapters[index].id }) else {
+      app.showToast("请先更新书架中的章节")
+      return
+    }
+    app.openBook(book, chapterIndex: actual, autoplay: true)
   }
 
   private func makeBook() -> Book {
