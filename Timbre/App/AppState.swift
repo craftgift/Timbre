@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 
 final class AppState: ObservableObject {
+  @MainActor static let shared = AppState()
   let library = LibraryStore()
   let settings = SettingsStore()
   let extensions = ExtensionStore()
