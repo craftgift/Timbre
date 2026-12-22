@@ -153,14 +153,20 @@ struct PlayerView: View {
     // 安卓 BookPlayContent 把整个 ChapterRow 包在 `viewState.chapterName?.let {}` 里，
     // 而 chapterName 只有「整本超过一个播放单元」时才有值 ——
     // 所以只有一集的整本压根不出这一行。
-    if let book, book.playbackUnitCount > 1, player.currentChapter != nil {
+    if let book, book.playbackUnitCount > 1 || player.supportsPaging || player.currentChapter?.artistName != nil, player.currentChapter != nil {
       Color.clear.frame(height: 16)
       chapterRow
       Color.clear.frame(height: 20)
     } else {
       Color.clear.frame(height: 20)
     }
-    sliderRow
+    if player.live {
+      Label("直播中", systemImage: "dot.radiowaves.left.and.right").foregroundStyle(.red)
+    } else if player.fetchingPage {
+      ProgressView("正在续取章节…").font(.caption)
+    } else {
+      sliderRow
+    }
     Color.clear.frame(height: 16)
     playbackRow
   }
@@ -186,6 +192,9 @@ struct PlayerView: View {
         Spacer(minLength: 0)
       }
       // 安卓 Bedtime（实心月牙）/ BedtimeOff（月牙带斜杠）
+      TrackActions(app: app, player: player)
+        .foregroundColor(AppColor.onSurfaceVariant)
+
       GlyphButton(
         glyph: player.sleepActive ? .bedtimeOff : .bedtime,
         label: "睡眠定时器"
@@ -248,12 +257,30 @@ struct PlayerView: View {
 
   // MARK: 封面（占满剩余高度，圆角 20）
 
-  private var coverArea: some View {
+  @ViewBuilder private var coverArea: some View {
+    if let book, let chapter = player.currentChapter,
+       let source = app.extensions.source(withId: book.sourceId),
+       source.meta.capabilities.contains("subtitles") {
+      TabView {
+        album
+        LyricsView(app: app, player: player, book: book, chapter: chapter)
+      }
+      .tabViewStyle(.page(indexDisplayMode: .automatic))
+      .id(chapter.id)
+    } else { album }
+  }
+
+  private var album: some View {
     ZStack(alignment: .topTrailing) {
       // 同 OnlineCover：先给确定的框，再 overlay 图片，避免 scaledToFill 撑破容器
       Color.clear
         .overlay {
-          if let book, let image = player.coverImage(for: book) {
+          if let url = player.currentChapter?.artworkURL {
+            AsyncImage(url: url) { phase in
+              if let image = phase.image { image.resizable().scaledToFill() }
+              else { AlbumArtPlaceholder() }
+            }
+          } else if let book, let image = player.coverImage(for: book) {
             Image(uiImage: image)
               .resizable()
               .scaledToFill()
@@ -292,8 +319,8 @@ struct PlayerView: View {
   private var chapterRow: some View {
     // 安卓 nextPreviousVisible / chapterName 都由「整本有多少个播放单元」决定：
     // 只有一个单元时左右箭头和标题都不画（`currentMark.name.takeIf { hasMoreThanOneChapter }`）
-    let arrows = (book?.playbackUnitCount ?? 0) > 1
-    let title = arrows ? chapterRowTitle : ""
+    let arrows = (book?.playbackUnitCount ?? 0) > 1 || player.supportsPaging
+    let title = chapterRowTitle
     return HStack(spacing: 0) {
       if arrows {
         GlyphButton(glyph: .chevronLeft, iconSize: 36, label: "上一节") {
@@ -347,7 +374,8 @@ struct PlayerView: View {
     let chapterName = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
 
     var parts: [String] = []
-    if book.chapters.count > 1 {
+    if let artist = chapter.artistName { parts.append(artist) }
+    else if book.chapters.count > 1 {
       parts.append("第 \(player.chapterIndex + 1) 集")
     }
     if book.chapters.count <= 1, marks.count > 1, !markName.isEmpty, markName != book.title {
@@ -379,6 +407,7 @@ struct PlayerView: View {
   private var playbackRow: some View {
     HStack(spacing: 0) {
       // 安卓 SkipButton：同一个 Undo 图标，快进直接 scaleX = -1 镜像
+      if !player.live {
       GlyphButton(
         glyph: .undo,
         iconSize: 48,
@@ -389,6 +418,7 @@ struct PlayerView: View {
       }
 
       Spacer().frame(width: 16)
+      }
 
       // 加载中只画环（整集下载时环里带百分比），加载完才显示播放/暂停。
       // 之前是把百分比直接叠在暂停图标上，两个一起画，糊成一团；
@@ -408,6 +438,7 @@ struct PlayerView: View {
         .frame(width: 88, height: 88)
       }
 
+      if !player.live {
       Spacer().frame(width: 16)
 
       GlyphButton(
@@ -418,6 +449,7 @@ struct PlayerView: View {
         mirrored: true
       ) {
         player.skip(Double(settings.settings.seekSeconds))
+      }
       }
     }
     .frame(maxWidth: .infinity)
