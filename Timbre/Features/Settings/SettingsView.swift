@@ -106,7 +106,7 @@ struct SettingsView: View {
           //   systemName: "square.and.arrow.up",
           //   title: "最新源分享",
           //   action: {
-          //     if let url = URL(string: "https://github.com/cq10086123/Timbre/tree/main/samples") {
+          //     if let url = URL(string: "https://github.com/kxdebug/Timbre/tree/main/samples") {
           //       UIApplication.shared.open(url)
           //     }
           //   }
@@ -146,7 +146,7 @@ struct SettingsView: View {
             imageName: "GitHubMark",
             title: "开源项目",
             action: {
-              if let url = URL(string: "https://github.com/cq10086123/Timbre") {
+              if let url = URL(string: "https://github.com/kxdebug/Timbre") {
                 UIApplication.shared.open(url)
               }
             }
