@@ -24,9 +24,13 @@ struct TimbreApp: App {
 struct RootView: View {
   @EnvironmentObject private var app: AppState
   @Environment(\.scenePhase) private var scenePhase
+  @AppStorage("last-feature-tour") private var seen = ""
 
   var body: some View {
     ShelfView()
+      .sheet(isPresented: Binding(get: { seen != app.currentAppVersion }, set: { if !$0 { seen = app.currentAppVersion } })) {
+        FeatureTour { seen = app.currentAppVersion }
+      }
       // 冷启动的书架自动刷新：只刷 WebDAV 书，受「仅 Wi-Fi 下自动刷新」约束
       .task {
         // 进程被杀时来不及删的临时文件（一集几十 MB）在后台清一遍

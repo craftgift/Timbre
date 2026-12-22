@@ -398,7 +398,7 @@ final class AppState: ObservableObject {
   /// 重新拉一遍章节列表并合并回书架。返回给用户看的一句话。
   @MainActor
   @discardableResult
-  func refreshOnlineChapters(_ book: Book) async -> String {
+  func refreshOnlineChapters(_ book: Book, replace: Bool = false) async -> String {
     guard book.kind == .jdr else { return "这本不是在线书源的书" }
     // 同一本书已经在拉：别并发跑两遍脚本，直接告诉调用方在拉了
     guard refreshingBookId != book.id else { return "正在拉取《\(book.title)》的章节，请稍候…" }
@@ -429,15 +429,36 @@ final class AppState: ObservableObject {
 
     setStep("正在执行接口源脚本，拉取章节列表…")
     do {
-      let fresh = try await ExtensionSourceService.shared.chapters(
-        script: script,
-        allowInsecure: installed.allowInsecure,
-        bookId: book.remoteBookId ?? book.id,
-        extraJSON: book.sourceExtraJSON
-      )
+      let page = try await ExtensionSourceService.shared.page(
+        program: script, insecure: installed.allowInsecure,
+        book: book.remoteBookId ?? book.id, extra: book.sourceExtraJSON)
+      let fresh = page.items
       if Task.isCancelled { return "已取消" }
       guard !fresh.isEmpty else { return "接口源这次没有返回章节" }
       setStep("正在写入 \(fresh.count) 集章节…")
+      if script.paging != nil, var current = library.book(withId: book.id) {
+        if replace || current.chapters.isEmpty {
+          if player.bookId == book.id { player.stop() }
+          current.remapChapters(fresh, reset: replace)
+          library.update(current)
+          player.setPage(page, bookId: book.id)
+          resolvePendingChapter(bookId: book.id)
+          return "已载入最新列表，共 \(fresh.count) 集"
+        }
+        let byId = Dictionary(fresh.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let known = Set(current.chapters.map(\.id))
+        current.chapters = current.chapters.map { old in
+          guard var new = byId[old.id] else { return old }
+          if new.duration <= 0 { new.duration = old.duration }
+          return new
+        }
+        if current.chapters.count <= fresh.count {
+          current.chapters.append(contentsOf: fresh.filter { !known.contains($0.id) })
+          player.setPage(page, bookId: book.id)
+        }
+        library.update(current)
+        return "已保留播放进度和原有章节，共 \(current.chapters.count) 集"
+      }
       let result = library.mergeChapters(bookId: book.id, fresh: fresh)
       // 恢复备份记下的目标章节现在能对位了，把 pendingChapterId 换算成真正的章节数
       resolvePendingChapter(bookId: book.id)
