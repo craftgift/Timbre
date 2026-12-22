@@ -17,6 +17,7 @@ struct WebDavBackupView: View {
     case text(String, Bool)  // 文案, 是否是错误
   }
 
+  @AppStorage("backup.podcastLinks") private var backupPodcastLinks = false
   @State private var status: Status = .idle
   @State private var showFolderPicker = false
 
@@ -79,6 +80,10 @@ struct WebDavBackupView: View {
             subtitle: folderSummary,
             action: { showFolderPicker = true }
           )
+          Toggle("包含播客订阅与分组", isOn: $backupPodcastLinks)
+            .padding(.horizontal, 16).disabled(busy)
+          Text("开启后，备份和恢复将包含完整订阅链接，可能含私人访问凭证。仅在可信服务器上使用。已保存的链接不会因关闭开关而删除。")
+            .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 6)
           M3ListItem(
             systemName: "arrow.triangle.2.circlepath",
             title: "备份书架与进度",
