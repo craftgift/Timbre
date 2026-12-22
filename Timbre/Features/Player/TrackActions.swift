@@ -64,7 +64,7 @@ struct TrackActions: View {
       } label: {
         Image(systemName: player.mode.symbol).frame(width: 38, height: 44)
       }.accessibilityLabel(player.mode.title)
-      if !player.live {
+      if !player.live && player.currentBook?.kind != .cloud {
         Group {
           if busy { ProgressView() } else { Image(systemName: "folder.badge.plus") }
         }
