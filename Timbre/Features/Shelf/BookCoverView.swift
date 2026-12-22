@@ -81,6 +81,7 @@ struct SourceBadge: View {
     switch book.kind {
     case .local: return "本地"
     case .jdr: return book.sourceName ?? "接口源"
+    case .podcast: return "播客"
     case .webdav: return book.sourceName ?? "WebDAV"
     }
   }

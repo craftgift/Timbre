@@ -77,6 +77,14 @@ struct ShelfView: View {
   @EnvironmentObject private var nowPlaying: NowPlayingSummary
   @EnvironmentObject private var extensions: ExtensionStore
 
+  @StateObject private var folders = ShelfFolders()
+  @StateObject private var podcasts = PodcastSubscriptions()
+  @State private var organize = false
+  @State private var podcastList = false
+  @State private var refreshTarget: Book?
+  @State private var davEntry: DavEntry?
+  @State private var podcastTarget: PodcastFeed?
+  @State private var longPlayAt = Date.distantPast
   @State private var searchActive = false
   @State private var query = ""
   @State private var sheetBook: Book?
@@ -122,7 +130,9 @@ struct ShelfView: View {
 
   private var filteredBooks: [Book] {
     let trimmed = trimmedQuery
-    guard !trimmed.isEmpty else { return library.books }
+    guard !trimmed.isEmpty else {
+      return library.books.filter { folders.current.isEmpty || folders.contents[$0.id] == folders.current }
+    }
     return library.books.filter {
       $0.title.localizedCaseInsensitiveContains(trimmed)
         || $0.author.localizedCaseInsensitiveContains(trimmed)
@@ -148,6 +158,9 @@ struct ShelfView: View {
 
       VStack(spacing: 0) {
         searchBar
+        if !searchActive, overviewPage == 0 {
+          FolderStrip(folders: folders, onOpen: { davEntry = $0 })
+        }
         if searchActive {
           searchContent
         } else if settings.settings.discoverPageEnabled {
@@ -164,12 +177,17 @@ struct ShelfView: View {
           size: 56,
           iconSize: 24
         ) {
+          guard Date().timeIntervalSince(longPlayAt) > 0.7 else { return }
           if nowPlaying.bookId == target.id {
             app.player.togglePlayPause()
           } else {
-            app.openBook(target)
+            app.openBook(target, autoplay: true)
           }
         }
+        .simultaneousGesture(LongPressGesture().onEnded { _ in
+          longPlayAt = Date()
+          app.openBook(target)
+        })
         .padding(.trailing, 16)
         .padding(.bottom, 16)
       }
@@ -237,6 +255,32 @@ struct ShelfView: View {
       if !enabled { overviewPage = 0 }
     }
     .animation(.easeInOut(duration: 0.15), value: onlineSelection)
+    .environmentObject(podcasts)
+    .sheet(isPresented: $organize) { OrganizeBooks(folders: folders, library: library) }
+    .sheet(isPresented: $podcastList) { PodcastLibrary(subscriptions: podcasts) }
+    .sheet(item: $podcastTarget) { feed in
+      NavigationStack { PodcastDetail(feed: feed, subscriptions: podcasts) }
+    }
+    .sheet(item: $davEntry) { entry in
+      if let server = app.webdav.server(withId: entry.server) {
+        WebDavBrowseView(server: server, entry: entry)
+      } else { Text("服务器已删除，请重新添加") }
+    }
+    .confirmationDialog("选择更新方式", isPresented: Binding(
+      get: { refreshTarget != nil }, set: { if !$0 { refreshTarget = nil } }),
+      titleVisibility: .visible, presenting: refreshTarget) { book in
+      Button("听书源更新 · 保留进度") { refresh(book, replace: false) }
+      Button("音乐源更新 · 替换列表", role: .destructive) { refresh(book, replace: true) }
+      Button("取消", role: .cancel) {}
+    } message: { _ in Text("音乐源更新会从第一页重新开始，移除已失效的章节和对应书签。") }
+    .onReceive(NotificationCenter.default.publisher(for: .davPinned)) { _ in folders.reloadEntries() }
+    .onReceive(NotificationCenter.default.publisher(for: .davPlay)) { notification in
+      guard let id = notification.object as? String, let book = library.book(withId: id),
+            let index = notification.userInfo?["index"] as? Int else { return }
+      app.showSettings = false
+      davEntry = nil
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { app.openBook(book, chapterIndex: index) }
+    }
     .fullScreenCover(isPresented: $app.showPlayer) {
       PlayerView()
         .environmentObject(app)
@@ -283,10 +327,9 @@ struct ShelfView: View {
         },
         onRefreshChapters: {
           sheetBook = nil
-          Task { @MainActor in
-            let message = await app.refreshOnlineChapters(book)
-            app.showToast(message)
-          }
+          if extensions.source(withId: book.sourceId)?.meta.capabilities.contains("chapterPaging") == true {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { refreshTarget = book }
+          } else { refresh(book, replace: false) }
         },
         onCacheBook: {
           sheetBook = nil
@@ -358,6 +401,13 @@ struct ShelfView: View {
       Button("知道了", role: .cancel) { app.errorMessage = nil }
     } message: {
       Text(app.errorMessage ?? "")
+    }
+  }
+
+  private func refresh(_ book: Book, replace: Bool) {
+    Task { @MainActor in
+      let message = await app.refreshOnlineChapters(book, replace: replace)
+      app.showToast(message)
     }
   }
 
@@ -492,6 +542,16 @@ struct ShelfView: View {
       if !searchActive {
         // 安卓的 folder_picker_in_settings 开关默认把「有声书文件夹」入口收进设置页，
         // 搜索栏只留设置齿轮 —— 这里对齐，导入走「设置 → 有声书文件夹」
+        Menu {
+          Button { organize = true } label: { Label("书架文件夹与批量整理", systemImage: "folder") }
+          Button { podcastList = true } label: { Label("播客与 RSS", systemImage: "dot.radiowaves.left.and.right") }
+          Button { app.showImporter = true } label: { Label("导入本地文件", systemImage: "plus") }
+          ForEach(app.webdav.servers) { server in
+            Button { davEntry = DavEntry(server: server.id, title: server.name, address: server.normalizedBase + "/") }
+              label: { Label(server.name, systemImage: "network") }
+          }
+        } label: { Image(systemName: "folder.badge.plus").frame(width: 40, height: 44) }
+          .accessibilityLabel("添加与整理")
         IconButton48(systemName: "gearshape", label: "偏好设置") {
           app.showSettings = true
         }
@@ -536,6 +596,7 @@ struct ShelfView: View {
                       .contentShape(Rectangle())
                       .onTapGesture { handleTap(book) }
                       .onLongPressGesture(minimumDuration: 0.5) { handleLongPress(book) }
+                      .draggable(book.id)
                   }
                 }
                 .padding(.horizontal, 8)
@@ -556,6 +617,7 @@ struct ShelfView: View {
                       .padding(.horizontal, 8)
                       .contentShape(Rectangle())
                       .onTapGesture { handleTap(book) }
+                      .draggable(book.id)
                       .onLongPressGesture(minimumDuration: 0.5) { handleLongPress(book) }
                   }
                 } header: {
@@ -722,6 +784,10 @@ struct ShelfView: View {
 
             // 「在线」段落必须放在 Lazy 容器外：放进 LazyVStack 时，本地结果一多它就被
             // 滚出渲染范围，.task 不触发，表现为「搜索没反应」。
+            ForEach(podcasts.feeds.filter { $0.enabled && $0.title.localizedCaseInsensitiveContains(trimmedQuery) }) { feed in
+              Button { podcastTarget = feed } label: { Label(feed.title, systemImage: "dot.radiowaves.left.and.right") }
+                .padding(10)
+            }
             OnlineSearchSection(query: trimmedQuery) { selection in
               onlineSelection = selection
             }
