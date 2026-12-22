@@ -217,8 +217,9 @@ final class ExtensionStore: ObservableObject {
   }
 
   /// 读取源码文本（脚本可能带子目录，例如 `src/a.js`）
-  func scriptText(for installed: InstalledSource) -> String? {
-    scriptText(extensionId: installed.extensionId, relativePath: installed.meta.script)
+  func scriptText(for installed: InstalledSource) -> SourceProgram? {
+    guard let text = scriptText(extensionId: installed.extensionId, relativePath: installed.meta.script) else { return nil }
+    return SourceProgram(text: text, package: installed.extensionId, meta: installed.meta)
   }
 
   /// 读取包内任意脚本（主脚本 / 推荐位的伴生脚本共用同一份缓存）。
@@ -258,10 +259,7 @@ final class ExtensionStore: ObservableObject {
   func discoverRequest(for group: DiscoverGroup) -> DiscoverRequest? {
     guard let ext = installedExtension(withId: group.source.extensionId) else { return nil }
     guard
-      let script = scriptText(
-        extensionId: ext.id,
-        relativePath: group.source.meta.script
-      )
+      let script = scriptText(for: group.source)
     else { return nil }
 
     var seen = Set<String>()
@@ -296,6 +294,9 @@ final class ExtensionStore: ObservableObject {
   @discardableResult
   func install(package: JdrPackage) -> InstalledExtension {
     let manifest = package.manifest
+    if let old = installedExtension(withId: manifest.id) {
+      clearSessions(old)
+    }
     let folder = "Extensions/\(manifest.id)"
     let dir = AppPaths.ensure(AppPaths.url(for: folder))
 
@@ -348,7 +349,14 @@ final class ExtensionStore: ObservableObject {
     return record
   }
 
+  private func clearSessions(_ ext: InstalledExtension) {
+    for meta in ext.sources {
+      SourceSession.clear(package: ext.id, source: meta.id)
+    }
+  }
+
   func remove(_ ext: InstalledExtension) {
+    clearSessions(ext)
     extensions.removeAll { $0.id == ext.id }
     try? FileManager.default.removeItem(at: AppPaths.url(for: ext.folder))
     invalidateScriptCache()

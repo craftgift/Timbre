@@ -89,7 +89,10 @@ enum SourceContract {
       url = firstString(dict, ["url", "audio_url", "playUrl", "play_url"])
       if let rawHeaders = dict["headers"] as? [String: Any] {
         for (key, value) in rawHeaders {
-          if let text = stringValue(value) { headers[key] = text }
+          if let text = stringValue(value), !text.isEmpty, text.utf8.count <= 8192,
+            !key.isEmpty, key.utf8.count <= 128, !key.contains(":"),
+            key.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+            text.rangeOfCharacter(from: .newlines) == nil { headers[key] = text }
         }
       }
     }
@@ -135,6 +138,7 @@ enum SourceContract {
 
   static func stringValue(_ value: Any?) -> String? {
     guard let value else { return nil }
+    if value is NSNull { return nil }
     if let text = value as? String { return text }
     if let number = value as? NSNumber { return number.stringValue }
     return "\(value)"

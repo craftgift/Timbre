@@ -247,6 +247,10 @@ enum JavaScriptSourceEngine {
     globalThis.__iosValueText = '';
     try {
       if (!registered) throw new Error('源脚本未调用 registerSource');
+      if (stage === '__loginInfo') {
+        deliver({url:registered.loginUrl, alternate:registered.loginAltUrl, desktop:!!registered.loginDesktop});
+        return;
+      }
       var fn = registered[stage];
       if (typeof fn !== 'function') throw new Error('该源未实现 ' + stage + '()');
       var params = paramsJson ? JSON.parse(paramsJson) : {};
@@ -281,7 +285,7 @@ enum JavaScriptSourceEngine {
 
   /// 同步执行一个阶段，返回脚本 return 的 JSON 文本
   static func run(
-    script: String,
+    script: SourceProgram,
     stage: String,
     paramsJSON: String,
     allowInsecure: Bool
@@ -306,7 +310,7 @@ enum JavaScriptSourceEngine {
   /// 一律在主脚本之后加载 —— 与安卓 `JsSourceEngine.create` 的顺序一致，
   /// 这样 `globalThis.__rec_xxx` 才在主源注册完成后才被调用。
   static func runEntry(
-    script: String,
+    script: SourceProgram,
     companions: [String],
     entry: String,
     paramsJSON: String,
@@ -335,7 +339,7 @@ enum JavaScriptSourceEngine {
   /// 而 http 桥是同步阻塞的，所以一次 call 就能把整条 await 链跑完。
   /// 这里仍然留出真实等待，兼容未来可能出现的分片异步实现。
   private static func evaluate(
-    script: String,
+    script: SourceProgram,
     companions: [String],
     label: String,
     allowInsecure: Bool,
@@ -343,7 +347,7 @@ enum JavaScriptSourceEngine {
     invoke: (JSContext) throws -> Void
   ) throws -> String {
     guard let context = JSContext() else { throw SourceEngineError.environment }
-    DLog("engine", "\(label) 开始，脚本 \(script.count) 字符，伴生 \(companions.count) 个")
+    DLog("engine", "\(label) 开始，脚本 \(script.text.count) 字符，伴生 \(companions.count) 个")
     var exceptionText: String?
     context.exceptionHandler = { _, exception in
       if let exception, !exception.isUndefined, !exception.isNull {
@@ -351,7 +355,7 @@ enum JavaScriptSourceEngine {
       }
     }
 
-    JSHostBridge.install(into: context, allowInsecure: allowInsecure)
+    JSHostBridge.install(into: context, allowInsecure: allowInsecure, program: script)
 
     _ = context.evaluateScript(prelude)
     if let text = exceptionText {
@@ -359,7 +363,7 @@ enum JavaScriptSourceEngine {
       throw SourceEngineError.runtime("运行环境初始化失败：\(text)")
     }
 
-    _ = context.evaluateScript(script)
+    _ = context.evaluateScript(script.text)
     if let text = exceptionText {
       DLog("engine", "脚本初始化失败：\(text)")
       throw SourceEngineError.source("脚本语法/初始化错误：\(text)")

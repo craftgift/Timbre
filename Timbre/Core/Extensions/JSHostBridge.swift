@@ -5,7 +5,7 @@ import JavaScriptCore
 /// 全部通过 @convention(block) 注入到 JSContext，避免 JSExport 的命名差异。
 enum JSHostBridge {
 
-  static func install(into context: JSContext, allowInsecure: Bool) {
+  static func install(into context: JSContext, allowInsecure: Bool, program: SourceProgram) {
     func put(_ name: String, _ object: AnyObject) {
       context.setObject(object, forKeyedSubscript: name as NSString)
     }
@@ -153,7 +153,7 @@ enum JSHostBridge {
     put("__log", unsafeBitCast(log, to: AnyObject.self))
 
     let http: @convention(block) (String, String, String) -> String = { method, url, options in
-      HTTPBridge.request(method: method, url: url, optionsJSON: options, allowInsecure: allowInsecure)
+      HTTPBridge.request(method: method, url: url, optionsJSON: options, allowInsecure: allowInsecure, program: program)
     }
     put("__httpRequest", unsafeBitCast(http, to: AnyObject.self))
   }
@@ -192,7 +192,7 @@ enum HTTPBridge {
     }
   }
 
-  static func request(method: String, url: String, optionsJSON: String, allowInsecure: Bool) -> String {
+  static func request(method: String, url: String, optionsJSON: String, allowInsecure: Bool, program: SourceProgram) -> String {
     let options = (try? JSONSerialization.jsonObject(with: Data(optionsJSON.utf8)))
       as? [String: Any] ?? [:]
 
@@ -206,7 +206,7 @@ enum HTTPBridge {
       }
       components.queryItems = items
     }
-    guard let finalURL = components.url else {
+    guard let finalURL = components.url, ["http", "https"].contains(finalURL.scheme?.lowercased() ?? ""), finalURL.host != nil else {
       return errorJSON("URL 不合法：\(url)")
     }
 
@@ -242,7 +242,9 @@ enum HTTPBridge {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.timeoutIntervalForRequest = request.timeoutInterval
     configuration.timeoutIntervalForResource = max(10, request.timeoutInterval * 2)
-    let delegate = allowInsecure ? InsecureDelegate() : nil
+    let cookies = SourceSession.load(program, for: finalURL)
+    for cookie in cookies { configuration.httpCookieStorage?.setCookie(cookie) }
+    let delegate = allowInsecure && cookies.isEmpty ? InsecureDelegate() : nil
     let session = URLSession(
       configuration: configuration,
       delegate: delegate,
@@ -264,6 +266,7 @@ enum HTTPBridge {
         var merged: [String: String] = [:]
         for (key, value) in httpResponse.allHeaderFields {
           let name = "\(key)".lowercased()
+          if name == "set-cookie" || name == "set-cookie2" { continue }
           if let existing = merged[name] {
             merged[name] = existing + ", " + "\(value)"
           } else {
@@ -302,22 +305,7 @@ enum HTTPBridge {
       "headers": responseHeaders,
       "body": body,
     ]
-    // 文本类响应留一小段正文，排查「返回了非法 JSON / 空结果」时最有用
-    let contentType = responseHeaders["content-type"] ?? ""
-    let isText = contentType.contains("json") || contentType.contains("text") || contentType.isEmpty
-    let preview: String
-    if isText {
-      preview =
-        String(body.prefix(160))
-        .replacingOccurrences(of: "\n", with: " ")
-        .replacingOccurrences(of: "\r", with: " ")
-    } else {
-      preview = "<\(contentType)>"
-    }
-    DLog(
-      "http",
-      "\(method.uppercased()) \(finalURL.absoluteString) → \(statusCode) \(data.count)B 正文:\(preview)"
-    )
+    DLog("http", "\(method.uppercased()) \(finalURL.host ?? "") → \(statusCode) \(data.count)B")
     guard let out = try? JSONSerialization.data(withJSONObject: payload),
       let text = String(data: out, encoding: .utf8)
     else {

@@ -83,6 +83,7 @@ struct ExtensionSourceMeta: Codable, Identifiable, Hashable {
   var name: String
   var script: String
   var capabilities: [String]
+  var chapterPagingOptions: PagingOptions? = nil
   /// 发现页上显示的源简介
   var description: String
   /// 推荐位（外置配置会在这里被展开合并）
@@ -110,6 +111,7 @@ struct ExtensionSourceMeta: Codable, Identifiable, Hashable {
 
   private enum CodingKeys: String, CodingKey {
     case id, name, script, capabilities, description, recommenders, recommenderConfig
+    case chapterPagingOptions
   }
 
   init(from decoder: Decoder) throws {
@@ -122,6 +124,7 @@ struct ExtensionSourceMeta: Codable, Identifiable, Hashable {
     capabilities =
       (try? c.decode([String].self, forKey: .capabilities))
       ?? ["search", "chapters", "audio"]
+    chapterPagingOptions = try c.decodeIfPresent(PagingOptions.self, forKey: .chapterPagingOptions)
     description = (try? c.decode(String.self, forKey: .description)) ?? ""
     recommenders = (try? c.decode([ExtensionRecommenderMeta].self, forKey: .recommenders)) ?? []
     recommenderConfig = (try? c.decode(String.self, forKey: .recommenderConfig)) ?? ""
@@ -198,7 +201,7 @@ enum JdrError: LocalizedError {
 
 enum JdrArchive {
   static let maxScriptBytes = 5 * 1024 * 1024
-  private static let knownCapabilities: Set<String> = ["search", "chapters", "audio"]
+  private static let knownCapabilities: Set<String> = ["search", "chapters", "audio", "login", "subtitles", "chapterPaging"]
 
   // 与安卓版 JdrArchive 的正则/上限保持一致
   private static let manifestIdPattern = "^[a-z0-9][a-z0-9._-]{1,63}$"

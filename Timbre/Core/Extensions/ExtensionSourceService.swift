@@ -13,7 +13,7 @@ final class ExtensionSourceService {
   // MARK: - 三个阶段
 
   func search(
-    script: String,
+    script: SourceProgram,
     allowInsecure: Bool,
     keyword: String,
     page: Int = 1,
@@ -41,7 +41,7 @@ final class ExtensionSourceService {
   /// `companions` 是同一 .jdr 里的伴生脚本（rank.js 等），按顺序在主脚本之后加载。
   /// `limit` 由宿主按推荐位声明的 pageSize 决定（未声明默认 30）。
   func browse(
-    script: String,
+    script: SourceProgram,
     companions: [String],
     allowInsecure: Bool,
     entry: String,
@@ -71,28 +71,29 @@ final class ExtensionSourceService {
   }
 
   func chapters(
-    script: String,
+    script: SourceProgram,
     allowInsecure: Bool,
     bookId: String,
     extraJSON: String?,
     page: Int = 1,
-    size: Int = 500
+    size: Int = 0
   ) async throws -> [Chapter] {
     var params = Self.extraParams(extraJSON)
     params["bookId"] = bookId
     params["page"] = page
-    params["size"] = size
+    params["size"] = script.paging?.size ?? size
+    params.removeValue(forKey: "cursor")
     let json = try await run(
       script: script,
       allowInsecure: allowInsecure,
       stage: "chapters",
       params: params
     )
-    return try SourceContract.chapters(json)
+    return try ChapterPage.parse(json, size: script.paging?.size, first: true).items
   }
 
   func audio(
-    script: String,
+    script: SourceProgram,
     allowInsecure: Bool,
     bookId: String,
     chapterId: String,
@@ -126,7 +127,7 @@ final class ExtensionSourceService {
   // MARK: - 底层
 
   private func runEntry(
-    script: String,
+    script: SourceProgram,
     companions: [String],
     allowInsecure: Bool,
     entry: String,
@@ -151,8 +152,8 @@ final class ExtensionSourceService {
     }
   }
 
-  private func run(
-    script: String,
+  func run(
+    script: SourceProgram,
     allowInsecure: Bool,
     stage: String,
     params: [String: Any]
@@ -182,7 +183,7 @@ final class ExtensionSourceService {
     else { return [:] }
     var params: [String: Any] = [:]
     for (key, value) in dict {
-      if value is NSNull { continue }
+      guard value is String || value is NSNumber else { continue }
       params[key] = value
     }
     return params
